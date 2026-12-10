@@ -40,6 +40,8 @@ automatically **fused together**.
 
 <img src="https://mrpt.github.io/imgs/ros-pf-localization-pioneer.jpg" style="width: 500px; align: center;" />
 
+Demo video (ROS 1 version): [YouTube](https://www.youtube.com/watch?v=b5glQhT2Zac)
+
 ## Related papers
 * Optimal particle filtering algorithm:
 
