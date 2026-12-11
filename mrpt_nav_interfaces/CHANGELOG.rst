@@ -2,6 +2,11 @@
 Changelog for package mrpt_nav_interfaces
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Docs: package README (`#225 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/225>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 2.9.0 (2026-11-14)
 ------------------
 * New NavigateWaypoints action, with wait_if_blocked to stop and wait at obstacles instead of detouring.

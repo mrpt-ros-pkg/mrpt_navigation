@@ -2,6 +2,12 @@
 Changelog for package mrpt_reactivenav2d
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Use an executor instead of the free rclcpp::spin_some(), removed in Rolling (`#246 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/246>`_)
+* Docs: README migrated from wiki.ros.org and updated for ROS 2 (`#223 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/223>`_, `#224 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/224>`_)
+* Contributors: Jose Luis Blanco-Claraco, Tully Foote
+
 2.9.0 (2026-11-14)
 ------------------
 

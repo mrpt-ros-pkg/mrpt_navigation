@@ -2,6 +2,11 @@
 Changelog for package mrpt_msgs_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Docs: package README, API docs and typo fixes (`#225 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/225>`_, `#227 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/227>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 2.9.0 (2026-11-14)
 ------------------
 

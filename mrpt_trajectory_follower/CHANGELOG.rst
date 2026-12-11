@@ -2,6 +2,13 @@
 Changelog for package mrpt_trajectory_follower
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Remove mrpt_path_planning compatibility gates: requires mrpt_path_planning >= 2.1.0 (`#247 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/247>`_)
+* Tests: one MVSim server port per simulation test; collision poses reported (`#234 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/234>`_)
+* Docs: package README (`#225 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/225>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 2.9.0 (2026-11-14)
 ------------------
 * Integration test: stale obstacle data stop the robot, which drives on once the data are back.

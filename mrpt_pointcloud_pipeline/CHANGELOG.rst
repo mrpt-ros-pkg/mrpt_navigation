@@ -2,6 +2,11 @@
 Changelog for package mrpt_pointcloud_pipeline
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Docs: package README (`#225 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/225>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 2.9.0 (2026-11-14)
 ------------------
 * New observations are processed and published from their own callback, instead of waiting for the next publish_period timer; new republish_unchanged parameter (default true, as before).
