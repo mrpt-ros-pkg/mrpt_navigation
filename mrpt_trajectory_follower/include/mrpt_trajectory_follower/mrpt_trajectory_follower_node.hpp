@@ -8,12 +8,7 @@
 
 #pragma once
 
-// This node is built on mpp::TrajectoryFollower, whose header was added in a
-// newer mrpt_path_planning. Guard the whole translation unit on its presence so
-// the package still builds against older mpp versions (as a stub that errors at
-// runtime) instead of failing the whole workspace build.
-#if __has_include(<mpp/algos/TrajectoryFollower.h>)
-
+#include <mpp/algos/CollisionGuard.h>
 #include <mpp/algos/TrajectoryFollower.h>
 #include <mpp/data/TrajectoriesAndRobotShape.h>
 #include <mpp/data/robot_shape_sampling.h>
@@ -30,14 +25,6 @@
 #include <mrpt/system/filesystem.h>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
-
-// The collision guard is only available in newer mrpt_path_planning versions:
-#if __has_include(<mpp/algos/CollisionGuard.h>)
-#include <mpp/algos/CollisionGuard.h>
-#define HAVE_MPP_COLLISION_GUARD 1
-#else
-#define HAVE_MPP_COLLISION_GUARD 0
-#endif
 
 #include <atomic>
 #include <chrono>
@@ -98,10 +85,8 @@ class TrajectoryFollowerNode : public rclcpp::Node, public mpp::TrajectoryVehicl
 	mpp::TrajectoryFollower follower_;
 	std::mutex follower_cs_;  //!< guards follower_ (step vs. set*)
 
-#if HAVE_MPP_COLLISION_GUARD
 	mpp::CollisionGuard guard_;
 	std::mutex guard_cs_;
-#endif
 	bool guard_enabled_ = false;  //!< guard active (needs obstacle data)
 
 	/// Since when the guard holds the robot stopped (to detect blockages)
@@ -286,5 +271,3 @@ class TrajectoryFollowerNode : public rclcpp::Node, public mpp::TrajectoryVehicl
 };
 
 }  // namespace mrpt_trajectory_follower
-
-#endif	// __has_include(<mpp/algos/TrajectoryFollower.h>)

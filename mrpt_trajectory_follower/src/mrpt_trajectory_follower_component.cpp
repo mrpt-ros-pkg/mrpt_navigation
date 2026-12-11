@@ -6,12 +6,6 @@
    | All rights reserved. Released under BSD 3-Clause license. See LICENSE  |
    +------------------------------------------------------------------------+ */
 
-// This node is built on mpp::TrajectoryFollower, whose header was added in a
-// newer mrpt_path_planning. Guard the whole translation unit on its presence so
-// the package still builds against older mpp versions (as a stub that errors at
-// runtime) instead of failing the whole workspace build.
-#if __has_include(<mpp/algos/TrajectoryFollower.h>)
-
 #include <mrpt_trajectory_follower/mrpt_trajectory_follower_node.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 
@@ -157,7 +151,6 @@ TrajectoryFollowerNode::TrajectoryFollowerNode(const rclcpp::NodeOptions& option
 			"obstacles.");
 		guard_enabled_ = false;
 	}
-#if HAVE_MPP_COLLISION_GUARD
 	if (guard_enabled_)
 	{
 		for (const auto& gp : guardParams)
@@ -167,16 +160,6 @@ TrajectoryFollowerNode::TrajectoryFollowerNode(const rclcpp::NodeOptions& option
 		guard_.setRobotShape(robotShape);
 		RCLCPP_INFO_STREAM(get_logger(), "Collision guard params:\n" << guard_.params.as_yaml());
 	}
-#else
-	if (guard_enabled_)
-	{
-		RCLCPP_WARN(
-			get_logger(),
-			"collision_guard requested, but this build of mrpt_path_planning "
-			"lacks mpp::CollisionGuard: disabling it.");
-		guard_enabled_ = false;
-	}
-#endif
 
 	const auto qos = rclcpp::SystemDefaultsQoS();
 	const auto latchedQoS = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
@@ -466,7 +449,6 @@ void TrajectoryFollowerNode::follow(const mpp::SampledTrajectory& ref)
 		omega = tw.omega;
 	}
 
-#if HAVE_MPP_COLLISION_GUARD
 	if (guard_enabled_)
 	{
 		std::optional<mrpt::math::TTwist2D> curVel;
@@ -514,7 +496,6 @@ void TrajectoryFollowerNode::follow(const mpp::SampledTrajectory& ref)
 		vx = r.v;
 		omega = r.omega;
 	}
-#endif
 
 	// Commanded to move, but not moving (e.g. pushing against an obstacle
 	// not seen, or allowed to crawl by the guard while in contact). Slow
@@ -554,11 +535,8 @@ void TrajectoryFollowerNode::follow(const mpp::SampledTrajectory& ref)
 
 void TrajectoryFollowerNode::stop(mpp::StopKind /*kind*/) { publish_cmd(0, 0); }
 
-void TrajectoryFollowerNode::update_guard_speed_cap(
-	[[maybe_unused]] const mpp::TrajectoryFollower::Output& out)
+void TrajectoryFollowerNode::update_guard_speed_cap(const mpp::TrajectoryFollower::Output& out)
 {
-#if HAVE_MPP_COLLISION_GUARD && defined(MPP_HAS_GUARD_MAX_SPEED) && \
-	defined(MPP_HAS_FOLLOWER_SPEED_CAP)
 	double cap = std::numeric_limits<double>::infinity();
 	if (guard_enabled_ && out.gear != 0)
 	{
@@ -573,7 +551,6 @@ void TrajectoryFollowerNode::update_guard_speed_cap(
 		}
 	}
 	follower_.setSpeedCap(cap);
-#endif
 }
 
 void TrajectoryFollowerNode::start_watchdog(std::chrono::milliseconds timeout)
@@ -695,7 +672,6 @@ void TrajectoryFollowerNode::publish_status(const std::string& s)
 
 void TrajectoryFollowerNode::set_reference_path(const mpp::Trajectory& tr, bool keepMotion)
 {
-#if defined(MPP_HAS_FOLLOWER_UPDATE_TRAJECTORY)
 	if (keepMotion)
 	{
 		follower_.updateTrajectory(tr);
@@ -704,10 +680,6 @@ void TrajectoryFollowerNode::set_reference_path(const mpp::Trajectory& tr, bool 
 	{
 		follower_.setTrajectory(tr);
 	}
-#else
-	(void)keepMotion;
-	follower_.setTrajectory(tr);
-#endif
 	last_trajectory_ = tr;
 	have_trajectory_ = true;
 	if (!keepMotion)
@@ -987,13 +959,11 @@ void TrajectoryFollowerNode::callback_obstacles(
 	}
 	filtered->mark_as_modified();
 
-#if HAVE_MPP_COLLISION_GUARD
 	if (guard_enabled_)
 	{
 		auto lck = std::lock_guard(guard_cs_);
 		guard_.setObstacles(*filtered, mrpt::ros2bridge::fromROS(pcMsg->header.stamp));
 	}
-#endif
 
 	// The follower predictive safety works in the map frame (robot pose when
 	// the points were sensed):
@@ -1211,5 +1181,3 @@ void TrajectoryFollowerNode::control_tick()
 }  // namespace mrpt_trajectory_follower
 
 RCLCPP_COMPONENTS_REGISTER_NODE(mrpt_trajectory_follower::TrajectoryFollowerNode)
-
-#endif	// __has_include(<mpp/algos/TrajectoryFollower.h>)

@@ -32,81 +32,13 @@
 
 namespace
 {
-// Build the obstacle clearance costmap. The robot shape is forwarded to make the
-// costmap footprint-aware when the linked mpp exposes the newer overload
-// (feature macro from CostEvaluatorCostMap.h); against older mpp it falls back
-// to the origin-only signature, so this node keeps building either way.
+// Build the obstacle clearance costmap, footprint-aware with the robot shape.
 mpp::CostEvaluatorCostMap::Ptr makeCostmapEvaluator(
 	const mrpt::maps::CPointsMap& obstacles, const mpp::CostEvaluatorCostMap::Parameters& params,
-	const mrpt::math::TPose2D& startPose, [[maybe_unused]] const mpp::RobotShape& robotShape)
+	const mrpt::math::TPose2D& startPose, const mpp::RobotShape& robotShape)
 {
-#if defined(MPP_COSTEVALUATORCOSTMAP_HAS_ROBOT_SHAPE)
 	return mpp::CostEvaluatorCostMap::FromStaticPointObstacles(
 		obstacles, params, startPose, robotShape);
-#else
-	return mpp::CostEvaluatorCostMap::FromStaticPointObstacles(obstacles, params, startPose);
-#endif
-}
-
-// mpp::VisualizationOptions::windowTitle and MoveEdgeSE2_TPS::ptgStepIndex are
-// only present in newer mpp releases; detect them at compile time so this node
-// keeps building against older, already-released binary packages that lack
-// those fields. The detection+call must live in a template so `if constexpr`
-// actually discards the invalid branch instead of still requiring it to be
-// well-formed (which is what a plain, non-template function would do).
-template <typename T, typename = void>
-struct HasWindowTitle : std::false_type
-{
-};
-
-template <typename T>
-struct HasWindowTitle<T, std::void_t<decltype(std::declval<T&>().windowTitle)>> : std::true_type
-{
-};
-
-template <typename T>
-void setWindowTitle(T& vizOpts, const std::string& title)
-{
-	if constexpr (HasWindowTitle<T>::value)
-	{
-		vizOpts.windowTitle = title;
-	}
-	else
-	{
-		(void)vizOpts;
-		(void)title;
-	}
-}
-
-template <typename T, typename = void>
-struct HasPtgStepIndex : std::false_type
-{
-};
-
-template <typename T>
-struct HasPtgStepIndex<T, std::void_t<decltype(std::declval<T&>().ptgStepIndex)>> : std::true_type
-{
-};
-
-// Re-interpolate a solution edge at a finer resolution, just for GUI
-// rendering. No-op against older mpp releases lacking
-// MoveEdgeSE2_TPS::ptgStepIndex: the debug GUI then falls back to the
-// coarser interpolation already computed during the tree search.
-template <typename EdgeT, typename PtgsT>
-void densifyEdgeForGui(
-	EdgeT& edge, const PtgsT& ptgs, const mrpt::math::TPose2D& reconstrRelPose, size_t numSegments)
-{
-	if constexpr (HasPtgStepIndex<EdgeT>::value)
-	{
-		mpp::edge_interpolated_path(edge, ptgs, reconstrRelPose, edge.ptgStepIndex, numSegments);
-	}
-	else
-	{
-		(void)edge;
-		(void)ptgs;
-		(void)reconstrRelPose;
-		(void)numSegments;
-	}
 }
 
 // How long the status of a finished goal is kept before going back to READY [s]
@@ -244,7 +176,6 @@ TPS_Astar_Planner_Node::TPS_Astar_Planner_Node(const rclcpp::NodeOptions& option
 	pub_robot_shape_ =
 		this->create_publisher<geometry_msgs::msg::PolygonStamped>("~/robot_shape", mapQoS);
 
-#if HAVE_MPP_CONTINUOUS_PLANNING
 	// Goal manager:
 	pub_reference_path_ = this->create_publisher<mrpt_nav_interfaces::msg::ReferencePath>(
 		topic_wp_seq_pub_ + "_reference"s, qos);
@@ -267,7 +198,6 @@ TPS_Astar_Planner_Node::TPS_Astar_Planner_Node(const rclcpp::NodeOptions& option
 	}
 
 	goal_manager_thread_ = std::thread([this]() { goal_manager_loop(); });
-#endif
 
 	ptgs_init_thread_ = std::thread([this]() { initialize_ptgs_and_publish_shape(); });
 }
@@ -294,7 +224,6 @@ void TPS_Astar_Planner_Node::create_planning_interfaces()
 		{ srv_make_plan_from_to(req, res); },
 		MRPT_ROS2_SRV_QOS, srv_cbg_);
 
-#if HAVE_MPP_CONTINUOUS_PLANNING
 	action_server_ = rclcpp_action::create_server<NavigateGoal>(
 		this, "~/navigate_goal",
 		[this](const rclcpp_action::GoalUUID& uuid, std::shared_ptr<const NavigateGoal::Goal> g)
@@ -310,7 +239,6 @@ void TPS_Astar_Planner_Node::create_planning_interfaces()
 		[this](const std::shared_ptr<HandleNavigateWaypoints>) { return action_handle_cancel(); },
 		[this](const std::shared_ptr<HandleNavigateWaypoints> h)
 		{ action_waypoints_handle_accepted(h); });
-#endif
 }
 
 void TPS_Astar_Planner_Node::initialize_ptgs_and_publish_shape()
@@ -326,7 +254,6 @@ void TPS_Astar_Planner_Node::initialize_ptgs_and_publish_shape()
 										   : "topic goals received until then are rejected..."));
 
 		const auto t0 = std::chrono::steady_clock::now();
-#if defined(MPP_HAS_PTG_INIT_PROGRESS)
 		ptgs_.initFromConfigFile(
 			cfg, "SelfDriving", true,
 			[this](size_t index, size_t count, const std::string& description, bool fromCache)
@@ -342,9 +269,6 @@ void TPS_Astar_Planner_Node::initialize_ptgs_and_publish_shape()
 						"PTG %zu/%zu: %s (%s)", index + 1, count, description.c_str(),
 						fromCache ? "loading grid" : "building grid"));
 			});
-#else
-		ptgs_.initFromConfigFile(cfg, "SelfDriving");
-#endif
 		const double elapsed =
 			std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
@@ -619,14 +543,6 @@ void TPS_Astar_Planner_Node::read_parameters()
 	this->declare_parameter<double>("turning_cost_factor", turning_cost_factor_);
 	this->get_parameter("turning_cost_factor", turning_cost_factor_);
 	RCLCPP_INFO(this->get_logger(), "turning_cost_factor: %.03f", turning_cost_factor_);
-#if !defined(MPP_HAS_TURNING_COST)
-	if (turning_cost_factor_ > 0)
-	{
-		RCLCPP_WARN(
-			this->get_logger(),
-			"turning_cost_factor is ignored: it needs a newer mrpt_path_planning version.");
-	}
-#endif
 
 	this->declare_parameter<double>("max_computation_time", max_computation_time_);
 	this->get_parameter("max_computation_time", max_computation_time_);
@@ -706,15 +622,6 @@ void TPS_Astar_Planner_Node::read_parameters()
 		replan_period_, stitch_lookahead_time_, start_lookahead_time_, no_progress_timeout_,
 		no_progress_warn_fraction_, blocked_obstacles_memory_, max_planning_restarts_,
 		topic_follower_status_sub_.c_str());
-#if !HAVE_MPP_CONTINUOUS_PLANNING
-	if (anytime_first_path_time_ > 0 || continuous_planning_)
-	{
-		RCLCPP_WARN(
-			this->get_logger(),
-			"anytime_first_path_time / continuous_planning need a newer mrpt_path_planning: "
-			"goals are planned once.");
-	}
-#endif
 }
 
 void TPS_Astar_Planner_Node::initialize_planner()
@@ -763,7 +670,6 @@ mpp::Planner& TPS_Astar_Planner_Node::get_thread_planner()
 
 const mpp::TrajectoriesAndRobotShape& TPS_Astar_Planner_Node::get_thread_ptgs()
 {
-#if defined(MPP_HAS_PTG_CLONE)
 	// Evaluating a PTG changes its state, so concurrent planners must not
 	// share them. Planning starts once ptgs_ is ready, after which it does
 	// not change anymore.
@@ -773,9 +679,6 @@ const mpp::TrajectoriesAndRobotShape& TPS_Astar_Planner_Node::get_thread_ptgs()
 		res.ptgs = ptgs_.clone();
 	}
 	return *res.ptgs;
-#else
-	return ptgs_;
-#endif
 }
 
 void TPS_Astar_Planner_Node::callback_goal(const geometry_msgs::msg::PoseStamped& _goal)
@@ -1054,7 +957,6 @@ void TPS_Astar_Planner_Node::add_motion_cost_evaluators(
 		ev->setPTGs(ptgs);
 		evaluators.push_back(ev);
 	}
-#if defined(MPP_HAS_TURNING_COST)
 	if (turning_cost_factor_ > 0)
 	{
 		auto ev = mpp::CostEvaluatorTurning::Create();
@@ -1062,7 +964,6 @@ void TPS_Astar_Planner_Node::add_motion_cost_evaluators(
 		ev->setPTGs(ptgs);
 		evaluators.push_back(ev);
 	}
-#endif
 }
 
 size_t TPS_Astar_Planner_Node::build_obstacles(
@@ -1212,13 +1113,8 @@ TPS_Astar_Planner_Node::PlanResult TPS_Astar_Planner_Node::do_path_plan(
 	// concurrent do_path_plan() call, and PTG evaluation is not reentrant.
 	mpp::PlannerOutput plan;
 	{
-#if defined(MPP_HAS_PTG_CLONE)
 		// Each thread has its own PTGs: no need to serialize planning.
 		plan = local_planner.plan(pi);
-#else
-		auto lckPlan = mrpt::lockHelper(planning_cs_);
-		plan = local_planner.plan(pi);
-#endif
 	}
 
 	RCLCPP_INFO_STREAM(
@@ -1259,7 +1155,9 @@ TPS_Astar_Planner_Node::PlanResult TPS_Astar_Planner_Node::do_path_plan(
 		{
 			if (!e) continue;
 			const auto reconstrRelPose = e->stateTo.pose - e->stateFrom.pose;
-			densifyEdgeForGui(*e, pi.ptgs, reconstrRelPose, kGuiPathInterpSegments);
+			// Re-interpolate the edge at a finer resolution, just for GUI rendering:
+			mpp::edge_interpolated_path(
+				*e, pi.ptgs, reconstrRelPose, e->ptgStepIndex, kGuiPathInterpSegments);
 		}
 
 		mpp::VisualizationOptions vizOpts;
@@ -1268,8 +1166,7 @@ TPS_Astar_Planner_Node::PlanResult TPS_Astar_Planner_Node::do_path_plan(
 		vizOpts.renderOptions.color_normal_edge = {0xb0b0b0, 0x20};	 // RGBA
 		vizOpts.renderOptions.width_normal_edge = 0;  // hide all edges except best path
 		vizOpts.gui_modal = false;	// leave GUI open in a background thread
-		setWindowTitle(
-			vizOpts, mrpt::format("%uth requested path plan", ++gui_plan_request_counter_));
+		vizOpts.windowTitle = mrpt::format("%uth requested path plan", ++gui_plan_request_counter_);
 
 		mpp::viz_nav_plan(plan, vizOpts, local_planner.costEvaluators_);
 	}

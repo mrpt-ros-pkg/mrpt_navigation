@@ -29,14 +29,8 @@ namespace mrpt_tps_astar_planner
 {
 bool TPS_Astar_Planner_Node::goal_manager_enabled() const
 {
-#if HAVE_MPP_CONTINUOUS_PLANNING
 	return continuous_planning_ || anytime_first_path_time_ > 0;
-#else
-	return false;
-#endif
 }
-
-#if HAVE_MPP_CONTINUOUS_PLANNING
 
 namespace
 {
@@ -2047,12 +2041,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 
 					mpp::PlannerOutput out;
 					{
-#if defined(MPP_HAS_PTG_CLONE)
 						out = planner.run(budget);
-#else
-						auto lckPlan = mrpt::lockHelper(planning_cs_);
-						out = planner.run(budget);
-#endif
 					}
 
 					const double searchTime = now_seconds() - tSearchStart;
@@ -2203,11 +2192,5 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 		}
 	}
 }
-
-#else  // HAVE_MPP_CONTINUOUS_PLANNING
-
-void TPS_Astar_Planner_Node::submit_goal([[maybe_unused]] ActiveGoal g) {}
-
-#endif	// HAVE_MPP_CONTINUOUS_PLANNING
 
 }  // namespace mrpt_tps_astar_planner
