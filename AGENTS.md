@@ -88,8 +88,9 @@ list and responsibilities:
   with mvsim's ideal twist controllers; `MRPT_NAV_TEST_LOG` saves traces to
   plot with `plot_nav_traces.py`.
 
-Newer `mrpt_path_planning` APIs are used behind its `MPP_HAS_*` feature
-macros, so packages keep building against older releases.
+`mrpt_path_planning` APIs newer than the release shipped by every active ROS 2
+distro (2.1.0 as of Dec 2026) must be used behind its `MPP_HAS_*` feature
+macros; once every distro ships them, drop the gate.
 
 The planner and follower are built as a `<pkg>_component` library (composable
 node) plus a thin `<pkg>_node` executable; their launch files take

@@ -11,9 +11,7 @@
 #include <mpp/algos/CostEvaluatorCostMap.h>
 #include <mpp/algos/CostEvaluatorPreferredWaypoint.h>
 #include <mpp/algos/CostEvaluatorReverseMotion.h>
-#if __has_include(<mpp/algos/CostEvaluatorTurning.h>)
 #include <mpp/algos/CostEvaluatorTurning.h>
-#endif
 #include <mpp/algos/TPS_Astar.h>
 #include <mpp/algos/edge_interpolated_path.h>
 #include <mpp/algos/refine_trajectory.h>
@@ -87,14 +85,6 @@
 #include <type_traits>
 #include <utility>
 #include <visualization_msgs/msg/marker_array.hpp>
-
-// Anytime and continuous planning need the resumable search of newer
-// mrpt_path_planning versions:
-#if defined(MPP_HAS_RESUMABLE_ASTAR)
-#define HAVE_MPP_CONTINUOUS_PLANNING 1
-#else
-#define HAVE_MPP_CONTINUOUS_PLANNING 0
-#endif
 
 namespace mrpt_tps_astar_planner
 {
@@ -226,7 +216,7 @@ class TPS_Astar_Planner_Node : public rclcpp::Node
 	/// driving forward)
 	double reverse_motion_cost_factor_ = 1.0;
 	/// Extra cost per radian of heading change, so paths drive straight
-	/// unless turning pays off (0: no penalty). Needs MPP_HAS_TURNING_COST.
+	/// unless turning pays off (0: no penalty).
 	double turning_cost_factor_ = 1.0;
 	/// Overrides maximumComputationTime of the planner parameters file if > 0 [s]
 	double max_computation_time_ = 0.0;
