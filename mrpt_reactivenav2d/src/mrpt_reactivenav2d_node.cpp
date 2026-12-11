@@ -119,11 +119,15 @@ ReactiveNav2DNode::ReactiveNav2DNode(const rclcpp::NodeOptions& options)
 			"seconds for it.",
 			subTopicRobotShape_.c_str());
 
+		// Use a temporary executor, since no other one owns this node yet:
+		rclcpp::executors::SingleThreadedExecutor executor;
+		executor.add_node(this->get_node_base_interface());
+
 		// Use rate object to implement sleep
 		rclcpp::Rate rate(1);  // 1 Hz
 		for (int i = 0; i < 3; i++)
 		{
-			rclcpp::spin_some(this->get_node_base_interface());
+			executor.spin_some();
 			rate.sleep();
 		}
 		RCLCPP_INFO(this->get_logger(), "Wait done.");
