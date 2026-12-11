@@ -2,8 +2,8 @@
 Changelog for package mrpt_tps_astar_planner_node
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.10.0 (2026-12-11)
+-------------------
 * The last waypoint of a sequence with ignore_heading is planned as a position (free final heading); such a goal is blocked only if the footprint fits at no heading (`#230 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/230>`_)
 * Remove mrpt_path_planning compatibility gates: requires mrpt_path_planning >= 2.1.0 (`#247 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/247>`_)
 * Contributors: Jose Luis Blanco-Claraco

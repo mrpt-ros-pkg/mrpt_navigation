@@ -2,8 +2,8 @@
 Changelog for package mrpt_pointcloud_pipeline
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.10.0 (2026-12-11)
+-------------------
 * Docs: package README (`#225 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/225>`_)
 * Contributors: Jose Luis Blanco-Claraco
 

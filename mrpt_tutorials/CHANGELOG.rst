@@ -2,8 +2,8 @@
 Changelog for package mrpt_tutorials
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.10.0 (2026-12-11)
+-------------------
 * Remove leftover ROS 1 launch file (`#228 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/228>`_)
 * Docs: README migrated from wiki.ros.org and updated for ROS 2 (`#221 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/221>`_, `#224 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/224>`_)
 * Tests: the diffdrive robot runs without unused default sensors (`#235 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/235>`_)

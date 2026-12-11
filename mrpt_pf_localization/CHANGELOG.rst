@@ -2,8 +2,8 @@
 Changelog for package mrpt_pf_localization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.10.0 (2026-12-11)
+-------------------
 * Fix point cloud inputs (timestamp, sensor pose) and a crash (`#232 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/232>`_)
 * Load the 2D motion model parameters from YAML; tuned default motion and likelihood models (`#229 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/229>`_)
 * Sharper default likelihood for point cloud maps; LF_stdHit 0.30 by default for grid maps (`#231 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/231>`_, `#233 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/233>`_)
