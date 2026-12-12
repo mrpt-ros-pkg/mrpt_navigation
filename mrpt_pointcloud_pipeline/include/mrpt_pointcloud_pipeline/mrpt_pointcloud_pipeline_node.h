@@ -31,10 +31,6 @@
 #include <mrpt_pointcloud_pipeline/ObstacleConfirmation.h>
 #include <mrpt_pointcloud_pipeline/ObstacleMemory.h>
 
-/* ros2 deps */
-#include <tf2_ros/buffer.h>
-#include <tf2_ros/transform_listener.h>
-
 #include <chrono>
 #include <map>
 #include <mutex>
@@ -44,6 +40,8 @@
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+#include <tf2_ros/buffer.hpp>
+#include <tf2_ros/transform_listener.hpp>
 #include <vector>
 
 using namespace mrpt::system;

@@ -13,7 +13,6 @@
 #include <gtest/gtest.h>
 #include <mrpt/core/bits_math.h>
 #include <mrpt/math/wrap2pi.h>
-#include <tf2_ros/static_transform_broadcaster.h>
 
 #include <chrono>
 #include <cmath>
@@ -24,6 +23,7 @@
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
+#include <tf2_ros/static_transform_broadcaster.hpp>
 #include <thread>
 
 using namespace std::chrono_literals;

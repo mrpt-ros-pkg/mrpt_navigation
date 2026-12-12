@@ -11,7 +11,6 @@
 #include <mp2p_icp/metricmap.h>
 #include <mrpt/config/CConfigFile.h>
 #include <mrpt/maps/CMultiMetricMap.h>
-#include <tf2_ros/static_transform_broadcaster.h>
 
 #include <mrpt_msgs/msg/generic_object.hpp>
 #include <mrpt_nav_interfaces/msg/georeferencing_metadata.hpp>
@@ -23,6 +22,7 @@
 #include <nav_msgs/srv/get_map.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
+#include <tf2_ros/static_transform_broadcaster.hpp>
 
 class MapServer : public rclcpp::Node
 {

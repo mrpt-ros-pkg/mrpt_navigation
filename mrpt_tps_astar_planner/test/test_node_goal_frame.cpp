@@ -12,7 +12,6 @@
 
 #include <gtest/gtest.h>
 #include <mrpt/core/bits_math.h>
-#include <tf2_ros/static_transform_broadcaster.h>
 
 #include <chrono>
 #include <mrpt_nav_interfaces/srv/make_plan_to.hpp>
@@ -20,6 +19,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <tf2/LinearMath/Matrix3x3.hpp>
 #include <tf2/LinearMath/Quaternion.hpp>
+#include <tf2_ros/static_transform_broadcaster.hpp>
 #include <thread>
 
 using namespace std::chrono_literals;
