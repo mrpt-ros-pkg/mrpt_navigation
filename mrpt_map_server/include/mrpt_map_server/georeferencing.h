@@ -15,7 +15,7 @@ namespace mrpt_map_server
 {
 /** The pose of the UTM frame with respect to the ENU frame at a datum (the
  *  "enu" -> "utm" transform): UTM grid coordinates (x, y) in the zone of the
- *  datum map to ENU ones with it.
+ *  datum, with the height as z, map to ENU ones with it.
  *
  *  It is not a pure translation: UTM grid north differs from true north (the
  *  ENU +Y axis) by the grid convergence angle, approximately

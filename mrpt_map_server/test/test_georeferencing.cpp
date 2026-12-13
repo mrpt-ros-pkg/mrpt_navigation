@@ -53,13 +53,14 @@ void check_place(
 	for (const auto& [dx, dy] : {std::pair{1000.0, 0.0}, {0.0, 1000.0}, {-700.0, -700.0}})
 	{
 		const auto expected = enu_of_utm(datum, utm.x + dx, utm.y + dy, zone, hemisphere);
-		const auto actual = T.composePoint(mrpt::math::TPoint3D(utm.x + dx, utm.y + dy, 0));
+		const auto actual =
+			T.composePoint(mrpt::math::TPoint3D(utm.x + dx, utm.y + dy, datum.height));
 		EXPECT_LT(std::hypot(actual.x - expected.x, actual.y - expected.y), 1.0)
 			<< "UTM point (" << dx << ", " << dy << ") m away from the datum";
 	}
-	// The datum itself is the ENU origin:
-	const auto o = T.composePoint(mrpt::math::TPoint3D(utm.x, utm.y, 0));
-	EXPECT_LT(std::hypot(o.x, o.y), 1e-6);
+	// The datum itself (z: its height) is the ENU origin:
+	const auto o = T.composePoint(mrpt::math::TPoint3D(utm.x, utm.y, datum.height));
+	EXPECT_LT(o.norm(), 1e-6);
 }
 }  // namespace
 
