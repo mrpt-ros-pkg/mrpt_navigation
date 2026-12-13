@@ -16,6 +16,7 @@
   <depend version_gte="1.6.2">mp2p_icp</depend>
   <depend>mrpt_obs</depend>
   <depend>mrpt_maps</depend>
+  <depend>mrpt_poses</depend>
   <depend>mrpt_topography</depend>
   <depend>mrpt_libros_bridge</depend>
   <depend>mrpt_msgs</depend>
@@ -28,6 +29,7 @@
   <depend>ament_cmake_lint_cmake</depend>
   <depend>ament_cmake_xmllint</depend>
   <depend>ament_lint_auto</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
