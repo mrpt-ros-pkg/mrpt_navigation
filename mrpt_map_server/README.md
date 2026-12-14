@@ -76,6 +76,8 @@ If using options 2 or 3 above, there will be just one layer named `map`.
 ### Published tf and geo-referenced maps
 Refer to [the documentation](https://docs.mola-slam.org/latest/geo-referencing.html) within the MOLA project on geo-referencing for a description of the ``utm`` and ``enu`` frames,
 defined by this package if fed with a ``*.mm`` file with geo-referenced metadata.
+The ``enu`` -> ``utm`` transform includes the UTM grid convergence rotation (grid north is
+not true north away from the central meridian of the UTM zone); the UTM scale factor is not modeled.
 
 ![mola_mrpt_ros_geo_referenced_utm_frames](https://github.com/user-attachments/assets/28f32aac-2c24-4857-9653-9890350fd90e)
 

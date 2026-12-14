@@ -19,6 +19,7 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 
 find_package(mrpt_maps REQUIRED)
+find_package(mrpt_poses REQUIRED)
 find_package(mrpt_libros_bridge REQUIRED)
 find_package(mrpt_topography REQUIRED)  # shipped by ROS pkg mrpt_libobs
 find_package(mp2p_icp_map REQUIRED)
@@ -54,7 +55,9 @@ endif()
 # Declare a cpp executable
 add_executable(map_server_node
   src/map_server_node.cpp
-  include/${PROJECT_NAME}/map_server_node.h)
+  src/georeferencing.cpp
+  include/${PROJECT_NAME}/map_server_node.h
+  include/${PROJECT_NAME}/georeferencing.h)
 
 target_include_directories(map_server_node
   PUBLIC
@@ -67,6 +70,7 @@ target_include_directories(map_server_node
 # Specify libraries to link a library or executable target against
 target_link_libraries(map_server_node PRIVATE
   mrpt::mrpt_maps
+  mrpt::mrpt_poses
   mrpt_libros_bridge::mrpt_libros_bridge
   mrpt::mrpt_topography
   mola::mp2p_icp_map
@@ -103,6 +107,14 @@ if(BUILD_TESTING)
   # uncomment the line when this package is not in a git repo
   #set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_georeferencing
+    test/test_georeferencing.cpp
+    src/georeferencing.cpp)
+  target_include_directories(test_georeferencing PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(test_georeferencing mrpt::mrpt_poses mrpt::mrpt_topography)
 endif()
 
 ament_package()
