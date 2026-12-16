@@ -36,6 +36,8 @@
 #include <mrpt_localization/mrpt_localization_core.h>
 #include <ros/console.h>
 
+#include <exception>
+
 using namespace mrpt;
 using namespace mrpt::slam;
 using namespace mrpt::opengl;
@@ -78,10 +80,25 @@ void PFLocalizationCore::initializeFilter()
 
 	if (metric_map_->countMapsByClass<COccupancyGridMap2D>() && !init_PDF_mode)
 	{
-		pdf_.resetUniformFreeSpace(
-			metric_map_->mapByClass<COccupancyGridMap2D>().get(), 0.7f,
-			initial_particle_count_, min_x, max_x, min_y, max_y, min_phi,
-			max_phi);
+		try
+		{
+			pdf_.resetUniformFreeSpace(
+				metric_map_->mapByClass<COccupancyGridMap2D>().get(), 0.7f,
+				initial_particle_count_, min_x, max_x, min_y, max_y, min_phi,
+				max_phi);
+		}
+		catch (const std::exception& e)
+		{
+			// E.g. the initial pose area has no free cell in the map: do not
+			// let the exception kill the node.
+			ROS_ERROR_STREAM(
+				"Error initializing particles over the gridmap free space, "
+				"falling back to a uniform distribution. Error: "
+				<< e.what());
+			pdf_.resetUniform(
+				min_x, max_x, min_y, max_y, min_phi, max_phi,
+				initial_particle_count_);
+		}
 	}
 	else if (metric_map_->countMapsByClass<CLandmarksMap>() || init_PDF_mode)
 	{
