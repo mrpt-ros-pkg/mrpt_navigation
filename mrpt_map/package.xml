@@ -8,7 +8,7 @@
   <maintainer email="joseluisblancoc@gmail.com">Jose Luis Blanco-Claraco</maintainer>
 
   <license>BSD</license>
-  <url>https://wiki.ros.org/mrpt_map</url>
+  <url>https://github.com/mrpt-ros-pkg/mrpt_navigation/tree/ros1/mrpt_map</url>
 
   <buildtool_depend>catkin</buildtool_depend>
 

@@ -9,11 +9,17 @@ mrpt_navigation
 
 This repository provides packages and tools related to the Mobile Robot Programming Toolkit ([MRPT](http://www.mrpt.org/)). 
 
-* ROS wiki: http://wiki.ros.org/mrpt_navigation
-* Compiling instructions: http://wiki.ros.org/mrpt_navigation/Tutorials/Installing
-* Usage examples and tutorials: http://wiki.ros.org/mrpt_navigation/Tutorials
+* Package documentation: see the README of each package:
+  [mrpt_localization](mrpt_localization), [mrpt_map](mrpt_map),
+  [mrpt_local_obstacles](mrpt_local_obstacles),
+  [mrpt_reactivenav2d](mrpt_reactivenav2d), [mrpt_rawlog](mrpt_rawlog).
+* Installation: `sudo apt install ros-noetic-mrpt-navigation`, or build from
+  sources by cloning this repository into a catkin workspace.
+* Usage examples and tutorials: see [mrpt_tutorials](mrpt_tutorials) and the
+  demos in each package README.
 * Branches:
-  * `ros1`: Intended for use with latest MRPT versions (>=2.0.x) and ROS1.
+  * `ros2`: The active branch, for ROS 2.
+  * `ros1`: For ROS 1 and MRPT >=2.0.x. Frozen, no further development.
   * `compat-mrpt-1.3`: DEPRECATED. Stall branch, archived for backwards compatibility with MRPT versions 1.3.x or older.
 
 Demo videos
