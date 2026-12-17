@@ -9,7 +9,7 @@
 
   <author email="jlblanco@ual.es">Jose-Luis Blanco-Claraco</author>
 
-  <license>BSD</license>
+  <license>BSD-3-Clause</license>
   <url type="website">https://github.com/mrpt-ros-pkg/mrpt_navigation</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

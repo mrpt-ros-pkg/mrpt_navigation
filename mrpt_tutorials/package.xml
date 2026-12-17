@@ -8,7 +8,7 @@
   <author>Markus Bader</author>
   <author>Jose Luis Blanco-Claraco</author>
 
-  <license>BSD</license>
+  <license>BSD-3-Clause</license>
   <url type="website">https://github.com/mrpt-ros-pkg/mrpt_navigation</url>
 
   <buildtool_depend>cmake</buildtool_depend>

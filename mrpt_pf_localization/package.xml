@@ -13,7 +13,7 @@
   <author>Markus Bader</author>
   <author email="raffi.z@gmail.com">Raphael Zack</author>
 
-  <license>BSD</license>
+  <license>BSD-3-Clause</license>
   <url type="website">https://github.com/mrpt-ros-pkg/mrpt_navigation/tree/ros2/mrpt_pf_localization</url>
 
   <!-- BUILD TOOLS -->

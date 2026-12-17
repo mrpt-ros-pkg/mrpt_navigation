@@ -11,7 +11,7 @@
   <author>José Luis Blanco-Claraco</author>
   <author>Shravan S Rai</author>
 
-  <license>BSD</license>
+  <license>BSD-3-Clause</license>
   <url type="website">https://github.com/mrpt-ros-pkg/mrpt_navigation</url>
 
   <build_depend>ros_environment</build_depend>
