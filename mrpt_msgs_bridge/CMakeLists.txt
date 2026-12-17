@@ -12,6 +12,7 @@ find_package(ament_cmake REQUIRED)
 
 find_package(geometry_msgs REQUIRED)
 find_package(tf2 REQUIRED)
+find_package(rclcpp REQUIRED)
 find_package(mrpt_msgs REQUIRED)
 
 # Optional:
@@ -80,9 +81,13 @@ target_link_libraries(${PROJECT_NAME}
 ## Install ##
 #############
 
+if(NOT marker_msgs_FOUND)
+  set(EXCLUDE_MARKER_HEADER PATTERN "marker_msgs.hpp" EXCLUDE)
+endif()
 install(DIRECTORY include/${PROJECT_NAME}
   DESTINATION include
   FILES_MATCHING PATTERN "*.hpp"
+  ${EXCLUDE_MARKER_HEADER}
 )
 
 install(
