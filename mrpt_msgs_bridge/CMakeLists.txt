@@ -49,50 +49,41 @@ endif()
 ## Build ##
 ###########
 
-## Specify additional locations of header files
-## Your package locations should be listed before other locations
-include_directories(include ${catkin_INCLUDE_DIRS})
-
-# Declare a cpp library
-add_library(${PROJECT_NAME}
+add_library(${PROJECT_NAME} SHARED
   src/beacon.cpp
   ${MARKER_SRC}
   src/landmark.cpp
   src/network_of_poses.cpp
 )
 
+target_include_directories(${PROJECT_NAME} PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+
+# Dependencies used in the public headers must be PUBLIC and exported:
+target_link_libraries(${PROJECT_NAME}
+  PUBLIC
+    mrpt::mrpt_obs
+    mrpt::mrpt_graphs
+    Eigen3::Eigen
+    ${geometry_msgs_TARGETS}
+    ${mrpt_msgs_TARGETS}
+    ${marker_msgs_TARGETS}
+  PRIVATE
+    mrpt_libros_bridge::mrpt_libros_bridge
+    rclcpp::rclcpp
+    tf2::tf2
+)
 
 #############
 ## Install ##
 #############
 
-# Mark executables and/or libraries for installation
-install(TARGETS ${PROJECT_NAME}
-  DESTINATION lib/${PROJECT_NAME}
-)
-
-# Mark cpp header files for installation
 install(DIRECTORY include/${PROJECT_NAME}
   DESTINATION include
   FILES_MATCHING PATTERN "*.hpp"
 )
-
-# Specify libraries to link a library or executable target against
-target_link_libraries(${PROJECT_NAME} PRIVATE
-  mrpt::mrpt_obs
-  mrpt::mrpt_graphs
-  Eigen3::Eigen
-  mrpt_libros_bridge::mrpt_libros_bridge
-  rclcpp::rclcpp
-  tf2::tf2
-  ${mrpt_msgs_TARGETS}
-  ${marker_msgs_TARGETS}
-)
-
-# Export modern CMake targets
-ament_export_targets(${PROJECT_NAME})
-
-ament_export_dependencies()
 
 install(
   TARGETS ${PROJECT_NAME}
@@ -100,8 +91,13 @@ install(
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
-  INCLUDES DESTINATION include
 )
+
+ament_export_targets(${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(mrpt_obs mrpt_graphs Eigen3 geometry_msgs mrpt_msgs)
+if(marker_msgs_FOUND)
+  ament_export_dependencies(marker_msgs)
+endif()
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
