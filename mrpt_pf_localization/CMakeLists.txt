@@ -19,6 +19,7 @@ find_package(pose_cov_ops REQUIRED)
 find_package(mrpt_msgs_bridge REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
+find_package(mp2p_icp REQUIRED)
 find_package(mp2p_icp_map REQUIRED)
 find_package(mp2p_icp_filters REQUIRED)
 find_package(rclcpp REQUIRED)
@@ -64,16 +65,20 @@ target_include_directories(${PROJECT_NAME}_core
     $<INSTALL_INTERFACE:include/>
 )
 
+# Dependencies used in the public header must be PUBLIC and exported:
 target_link_libraries(${PROJECT_NAME}_core
-  mrpt::mrpt_gui
-  mrpt::mrpt_viz
-  mrpt::mrpt_slam
-  mrpt_libros_bridge::mrpt_libros_bridge
-  mola::mp2p_icp_map
-  mola::mp2p_icp_filters
+  PUBLIC
+    mrpt::mrpt_gui
+    mrpt::mrpt_viz
+    mrpt::mrpt_slam
+    mola::mp2p_icp
+    mola::mp2p_icp_map
+    mola::mp2p_icp_filters
+  PRIVATE
+    mrpt_libros_bridge::mrpt_libros_bridge
 )
 if (mola_relocalization_FOUND)
-  target_link_libraries(${PROJECT_NAME}_core
+  target_link_libraries(${PROJECT_NAME}_core PRIVATE
     mola::mola_relocalization
   )
   target_compile_definitions(${PROJECT_NAME}_core PRIVATE HAVE_MOLA_RELOCALIZATION)
@@ -147,19 +152,29 @@ rclcpp_components_register_node(
   EXECUTABLE ${PROJECT_NAME}_composable
 )
 
-ament_export_targets(export_${PROJECT_NAME})
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 
 #############
 ## Install ##
 #############
 
-install(TARGETS ${PROJECT_NAME}_component ${PROJECT_NAME}_core ${PROJECT_NAME}_node
+# Only the core library is meant to be linked by other packages:
+install(TARGETS ${PROJECT_NAME}_core
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
-  DESTINATION
-    lib/${PROJECT_NAME}
+)
+install(TARGETS ${PROJECT_NAME}_component
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(TARGETS ${PROJECT_NAME}_node
+  DESTINATION lib/${PROJECT_NAME}
+)
+install(DIRECTORY include/${PROJECT_NAME}
+  DESTINATION include
 )
 
 install(
@@ -167,7 +182,7 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
-ament_export_dependencies()
+ament_export_dependencies(mrpt_gui mrpt_viz mrpt_slam mp2p_icp mp2p_icp_map mp2p_icp_filters)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
