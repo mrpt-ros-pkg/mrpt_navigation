@@ -2,8 +2,8 @@
 Changelog for package mrpt_tutorials
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.10.1 (2026-12-20)
+-------------------
 * package.xml: use the SPDX license identifier BSD-3-Clause
 * Contributors: Jose Luis Blanco-Claraco
 
