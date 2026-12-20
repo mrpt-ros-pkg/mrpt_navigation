@@ -2,6 +2,12 @@
 Changelog for package mrpt_tps_astar_planner_node
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Include the tf2_ros .hpp headers (the .h ones are deprecated, removed in Rolling) (`#250 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/250>`_)
+* package.xml: use the SPDX license identifier BSD-3-Clause
+* Contributors: Jose Luis Blanco-Claraco
+
 2.10.0 (2026-12-11)
 -------------------
 * The last waypoint of a sequence with ignore_heading is planned as a position (free final heading); such a goal is blocked only if the footprint fits at no heading (`#230 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/230>`_)

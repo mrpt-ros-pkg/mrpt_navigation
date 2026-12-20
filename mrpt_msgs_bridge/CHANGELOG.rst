@@ -2,6 +2,12 @@
 Changelog for package mrpt_msgs_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Build as a shared library, export its dependencies, find rclcpp, and install marker_msgs.hpp only if built (`#258 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/258>`_)
+* package.xml: use the SPDX license identifier BSD-3-Clause
+* Contributors: Jose Luis Blanco-Claraco
+
 2.10.0 (2026-12-11)
 -------------------
 * Docs: package README, API docs and typo fixes (`#225 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/225>`_, `#227 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/227>`_)

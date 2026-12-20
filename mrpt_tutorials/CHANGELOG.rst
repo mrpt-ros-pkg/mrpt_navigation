@@ -2,6 +2,11 @@
 Changelog for package mrpt_tutorials
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* package.xml: use the SPDX license identifier BSD-3-Clause
+* Contributors: Jose Luis Blanco-Claraco
+
 2.10.0 (2026-12-11)
 -------------------
 * Remove leftover ROS 1 launch file (`#228 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/228>`_)

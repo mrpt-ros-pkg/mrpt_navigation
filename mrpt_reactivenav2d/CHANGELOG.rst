@@ -2,6 +2,12 @@
 Changelog for package mrpt_reactivenav2d
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Include the tf2_ros .hpp headers (the .h ones are deprecated, removed in Rolling) (`#250 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/250>`_)
+* package.xml: use the SPDX license identifier BSD-3-Clause
+* Contributors: Jose Luis Blanco-Claraco
+
 2.10.0 (2026-12-11)
 -------------------
 * Use an executor instead of the free rclcpp::spin_some(), removed in Rolling (`#246 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/246>`_)

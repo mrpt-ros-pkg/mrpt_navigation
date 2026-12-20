@@ -2,6 +2,11 @@
 Changelog for package mrpt_navigation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* package.xml: use the SPDX license identifier BSD-3-Clause
+* Contributors: Jose Luis Blanco-Claraco
+
 2.10.0 (2026-12-11)
 -------------------
 * Tests: one MVSim server port per simulation test, more tolerant end-to-end checks, and collision poses reported (`#226 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/226>`_, `#229 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/229>`_, `#234 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/234>`_, `#235 <https://github.com/mrpt-ros-pkg/mrpt_navigation/issues/235>`_)
