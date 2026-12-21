@@ -256,13 +256,12 @@ TEST(PF_Localization, RunRealDataset)
 
 	// The quality of the converged estimate is high, and it drops at wrong poses
 	// (only for the default dataset, with 2D scans and a gridmap):
-	if (!custom_yaml_file && _.TEST_MM_FILE.empty())
+	if (!custom_yaml_file && _.TEST_MM_FILE.empty() && !::getenv("TEST_RAWLOG_FILE"))
 	{
 		ASSERT_TRUE(quality.has_value());
 		EXPECT_GT(*quality, 0.5);
 
-		const auto grid =
-			loc.getParams().metric_map->mapByClass<mrpt::maps::COccupancyGridMap2D>();
+		const auto grid = loc.getParams().metric_map->mapByClass<mrpt::maps::COccupancyGridMap2D>();
 		ASSERT_TRUE(grid);
 		mrpt::obs::CObservation2DRangeScan::Ptr scan;
 		for (const auto& o : dataset)

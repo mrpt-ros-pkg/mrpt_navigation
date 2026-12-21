@@ -262,7 +262,8 @@ class PFLocalizationCore : public mrpt::system::COutputLogger
 	 */
 	static double scanMatchQuality(
 		const mrpt::maps::COccupancyGridMap2D& grid,
-		const mrpt::obs::CObservation2DRangeScan& scan, const mrpt::poses::CPose2D& robotPose);
+		const mrpt::obs::CObservation2DRangeScan& scan,
+		const mrpt::poses::CPose2D& robotPose);
 
 	/** scanMatchQuality() of the 2D scans used in the last filter update, at
 	 *  the estimated pose. Empty if that update had no 2D scan, or the map has

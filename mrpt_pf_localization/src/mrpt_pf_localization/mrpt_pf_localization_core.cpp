@@ -946,10 +946,10 @@ void PFLocalizationCore::onStateRunning()
 	// (stateMtx_ is held by step()):
 	state_.lastResultStamp = odomObs ? odomObs->timestamp : sfLastTimeStamp;
 
-	for (size_t i = 0;
-		 auto o = sf.getObservationByClass<mrpt::obs::CObservation2DRangeScan>(i); i++)
+	for (const auto& o : sf)
 	{
-		state_.lastScans.push_back(o);
+		if (auto s = std::dynamic_pointer_cast<mrpt::obs::CObservation2DRangeScan>(o); s)
+			state_.lastScans.push_back(s);
 	}
 
 	// clear last GNSS so we do not use it more than once:
