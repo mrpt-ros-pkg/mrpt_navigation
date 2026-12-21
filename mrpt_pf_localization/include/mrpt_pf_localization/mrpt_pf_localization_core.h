@@ -22,6 +22,7 @@
 #include <mrpt/maps/CPointsMap.h>  // TLikelihoodOptions
 #include <mrpt/obs/CActionRobotMovement2D.h>
 #include <mrpt/obs/CActionRobotMovement3D.h>
+#include <mrpt/obs/CObservation2DRangeScan.h>
 #include <mrpt/obs/CObservationGPS.h>
 #include <mrpt/obs/CObservationOdometry.h>
 #include <mrpt/obs/CSensoryFrame.h>
@@ -254,6 +255,21 @@ class PFLocalizationCore : public mrpt::system::COutputLogger
 	 */
 	std::optional<mrpt::Clock::time_point> getLastPoseEstimationStamp() const;
 
+	/** How well `scan` matches `grid` as seen from `robotPose`: the scan is
+	 *  predicted from the map, then compared to the real one.
+	 *  Returns a value in [0,1], larger is better. 0 also if less than 10% of
+	 *  the rays can be compared (e.g. a pose inside a wall).
+	 */
+	static double scanMatchQuality(
+		const mrpt::maps::COccupancyGridMap2D& grid,
+		const mrpt::obs::CObservation2DRangeScan& scan, const mrpt::poses::CPose2D& robotPose);
+
+	/** scanMatchQuality() of the 2D scans used in the last filter update, at
+	 *  the estimated pose. Empty if that update had no 2D scan, or the map has
+	 *  no gridmap. Multi thread safe.
+	 */
+	std::optional<double> getLocalizationQuality();
+
 	/** @} */
 
    protected:
@@ -292,6 +308,9 @@ class PFLocalizationCore : public mrpt::system::COutputLogger
 
 		/** The time lastResult refers to */
 		std::optional<mrpt::Clock::time_point> lastResultStamp;
+
+		/** 2D scans used in the last filter update */
+		std::vector<mrpt::obs::CObservation2DRangeScan::Ptr> lastScans;
 
 		std::optional<mrpt::poses::CPose3D> nextFakeOdometryIncrPose;
 

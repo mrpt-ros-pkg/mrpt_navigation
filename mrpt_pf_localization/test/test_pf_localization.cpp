@@ -176,6 +176,7 @@ TEST(PF_Localization, RunRealDataset)
 	EXPECT_GT(dataset.size(), 20U);
 
 	double lastStepTime = 0.0;
+	std::optional<double> quality;
 	size_t datasetIndex = 0;
 	for (const auto& observation : dataset)
 	{
@@ -221,6 +222,7 @@ TEST(PF_Localization, RunRealDataset)
 		{
 			lastStepTime = thisObsTim;
 			loc.step();
+			if (const auto q = loc.getLocalizationQuality(); q) quality = q;
 
 			if (loc.getParams().gui_enable)
 				std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -250,6 +252,41 @@ TEST(PF_Localization, RunRealDataset)
 
 		EXPECT_LT(err, _.TEST_CONVERGENCE_TOLERANCE) << "mean: " << mean << "\n"
 													 << "gtPose: " << gtPose << "\n";
+	}
+
+	// The quality of the converged estimate is high, and it drops at wrong poses
+	// (only for the default dataset, with 2D scans and a gridmap):
+	if (!custom_yaml_file && _.TEST_MM_FILE.empty())
+	{
+		ASSERT_TRUE(quality.has_value());
+		EXPECT_GT(*quality, 0.5);
+
+		const auto grid =
+			loc.getParams().metric_map->mapByClass<mrpt::maps::COccupancyGridMap2D>();
+		ASSERT_TRUE(grid);
+		mrpt::obs::CObservation2DRangeScan::Ptr scan;
+		for (const auto& o : dataset)
+		{
+			if (auto s = std::dynamic_pointer_cast<mrpt::obs::CObservation2DRangeScan>(o); s)
+				scan = s;
+		}
+		ASSERT_TRUE(scan);
+
+		const auto pe = loc.getLastPoseEstimation();
+		const auto est = mrpt::poses::CPose2D(pe->getMeanVal());
+		const auto score = [&](double dy, double dyaw)
+		{
+			return PFLocalizationCore::scanMatchQuality(
+				*grid, *scan, mrpt::poses::CPose2D(est.x(), est.y() + dy, est.phi() + dyaw));
+		};
+		// (sideways: the robot is in a corridor along x, where shifted poses
+		// look alike)
+		std::cout << "Quality: estimate=" << score(0, 0) << " shifted=" << score(0.5, 0)
+				  << " in_wall=" << score(1.0, 0) << " rotated=" << score(0, 0.5) << "\n";
+		EXPECT_GT(score(0, 0), 0.5);
+		EXPECT_LT(score(0.5, 0), 0.3);
+		EXPECT_EQ(score(1.0, 0), 0);
+		EXPECT_LT(score(0, 0.5), 0.3);
 	}
 
 	if (_.RUN_TESTS_WITH_GUI)
