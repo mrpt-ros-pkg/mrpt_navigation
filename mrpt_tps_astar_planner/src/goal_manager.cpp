@@ -49,6 +49,9 @@ const char* FOLLOWER_REACHED = "ReachedGoal";
 const char* FOLLOWER_FAILED = "Failed";
 const char* FOLLOWER_BLOCKED = "Blocked";
 
+// Period of the progress log of a goal [s]:
+constexpr double HEARTBEAT_PERIOD = 10.0;
+
 // Time between path samples [s] (as for one-shot plans):
 constexpr double PATH_SAMPLE_PERIOD = 0.25;
 
@@ -456,7 +459,10 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 	uint32_t searchFirstRevision = 1;
 	bool published = false;	 // a path was published for this goal
 	bool publishedFull = false;	 // ...reaching the goal
-	bool loggedFirstPath = false;  // the first path of the goal was logged at INFO
+	// Paths logged at INFO: the first one of the goal and of each restarted
+	// search, and the first full one:
+	bool logNextPath = true;
+	bool loggedFullPath = false;
 	bool followerEngaged = false;  // follower acknowledged the current path
 	std::optional<mrpt::graphs::TNodeID> publishedTarget;
 	// The node a partial path was asked for (publishedTarget is the one at
@@ -812,6 +818,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 		followerWaitingSince.reset();
 		restarts++;
 		replans++;
+		logNextPath = true;
 		RCLCPP_WARN(
 			get_logger(), "Goal #%u: restarting the search from the %s (#%d): %s", goal->id,
 			fromRobot ? "robot pose" : "committed path end", restarts, why);
@@ -1007,7 +1014,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 			}
 			if (!refinedOk)
 			{
-				RCLCPP_INFO(
+				RCLCPP_DEBUG(
 					get_logger(), "Goal #%u: the refined path is not clear: using the search one.",
 					goal->id);
 				for (size_t i = 0; i < edges.size(); i++)
@@ -1118,14 +1125,15 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 		pub_tentative_path_->publish(
 			to_path_msg(pathPoses, rootIdx, pathPoses.size(), frame_id_map_, stamp));
 
-		// The first path of each goal, then its updates only in debug mode:
+		// Milestones at INFO, other updates only in debug mode:
 		const auto pathMsg = mrpt::format(
 			"Goal #%u: published %s path (rev. %u, %zu poses, %.1f m, %.1f s after goal)", goal->id,
 			partial ? "PARTIAL" : "full", revision, pathPoses.size(), pathS.back(),
 			now_seconds() - tGoalStart);
-		if (!loggedFirstPath)
+		if (logNextPath || (!partial && !loggedFullPath))
 		{
-			loggedFirstPath = true;
+			logNextPath = false;
+			loggedFullPath = loggedFullPath || !partial;
 			RCLCPP_INFO_STREAM(get_logger(), pathMsg);
 		}
 		else
@@ -1544,7 +1552,8 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 			revision = 0;
 			published = false;
 			publishedFull = false;
-			loggedFirstPath = false;
+			logNextPath = true;
+			loggedFullPath = false;
 			followerEngaged = false;
 			waypointAtGoal = false;
 			if (waitCutIdx && *waitCutIdx < pathPoses.size())
@@ -1737,12 +1746,12 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 
 				// Progress log, to diagnose searches that do not finish (in debug
 				// mode while the goal makes progress):
-				if (goal && now_seconds() - tLastHeartbeat > 10.0)
+				if (goal && now_seconds() - tLastHeartbeat > HEARTBEAT_PERIOD)
 				{
 					tLastHeartbeat = now_seconds();
-					const bool noProgress = !publishedFull ||
-											now_seconds() - tLastProgress > 10.0 ||
-											followerStatus == FOLLOWER_BLOCKED;
+					const bool logAtInfo = !publishedFull ||
+										   now_seconds() - tLastProgress > HEARTBEAT_PERIOD ||
+										   (isBlocked && failureIsCurrent);
 					const auto progressMsg = mrpt::format(
 						"Goal #%u: %.0f s after the goal, search %.0f s old, %s, follower: %s, "
 						"search %s, last progress %.0f s ago.",
@@ -1751,7 +1760,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 									  : (published ? "partial path published" : "no path yet"),
 						followerStatus.c_str(), planner.search_can_continue() ? "running" : "ended",
 						now_seconds() - tLastProgress);
-					if (noProgress)
+					if (logAtInfo)
 					{
 						RCLCPP_INFO_STREAM(get_logger(), progressMsg);
 					}
@@ -2003,7 +2012,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 							std::abs(mrpt::math::wrapToPi(
 								itNow->second.pose.phi - pathNodes[k].treePose.phi)) > 1e-6)
 						{
-							RCLCPP_INFO(
+							RCLCPP_DEBUG(
 								get_logger(),
 								"Goal #%u: the node to re-root at changed in the search: waiting "
 								"for the next path.",
