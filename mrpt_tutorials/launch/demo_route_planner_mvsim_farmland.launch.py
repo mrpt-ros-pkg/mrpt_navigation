@@ -36,6 +36,9 @@
 #  - use_sim_time: True (default) to run on the simulation clock.
 #  - road_center_topic: road center points (PointStamped) for the road
 #    alignment ("": none, default).
+#  - lidar_obstacles: True to avoid the obstacles seen by the 3D LiDAR
+#    (mrpt_pointcloud_pipeline), e.g. trees when the localization error puts
+#    the vehicle off the road; then the follower also stops before them.
 #
 # See repo online: https://github.com/mrpt-ros-pkg/mrpt_navigation
 #
@@ -45,6 +48,7 @@ import os
 from ament_index_python import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node, SetParameter
@@ -78,7 +82,37 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'road_center_topic', default_value='',
             description='Road center points for the road alignment ("": none)'),
+        DeclareLaunchArgument(
+            'lidar_obstacles', default_value='False',
+            description='Avoid the obstacles seen by the 3D LiDAR'),
     ]
+
+    # LiDAR obstacles, if enabled, for the planner and the follower:
+    obstacles_topic = PythonExpression([
+        "'/local_obstacles' if '", LaunchConfiguration('lidar_obstacles'),
+        "'.lower() == 'true' else ''"])
+    pointcloud_pipeline_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource([os.path.join(
+            get_package_share_directory('mrpt_pointcloud_pipeline'), 'launch',
+            'pointcloud_pipeline.launch.py')]),
+        condition=IfCondition(LaunchConfiguration('lidar_obstacles')),
+        launch_arguments={
+            'use_composable': 'false',
+            'log_level': 'INFO',
+            'pipeline_yaml_file': os.path.join(
+                tutsDir, 'params', 'point-cloud-pipeline-3d-obstacles-pickup.yaml'),
+            'points_topic_name': '/lidar1_points',
+            'scan_topic_name': '/no_scans',
+            'filter_output_layer_name': 'local_obstacles',
+            'filter_output_topic_name': '/local_obstacles',
+            # Only the latest scan:
+            'time_window': '0.20',
+            'one_observation_per_topic': 'True',
+            'show_gui': 'False',
+            'frameid_robot': 'base_link',
+            'frameid_reference': 'odom',
+        }.items()
+    )
 
     # Frame of the planner and the follower: the road aligned one, if any.
     nav_frame = PythonExpression([
@@ -119,7 +153,7 @@ def generate_launch_description():
             'frame_id_map': nav_frame,
             'frame_id_robot': ROBOT_FRAME,
             'topic_obstacles_gridmap_sub': '',
-            'topic_obstacles_sub': '',
+            'topic_obstacles_sub': obstacles_topic,
             'topic_static_maps': '',
             'topic_wp_seq_pub': '/waypoints',
             'ptg_ini': ptg_ini,
@@ -146,9 +180,8 @@ def generate_launch_description():
             'follower_parameters_overrides': os.path.join(
                 tutsDir, 'params', 'follower-overrides-pickup.yaml'),
             'speed_limit': LaunchConfiguration('speed_limit'),
-            # No obstacles: the roads are clear in this world.
-            'topic_obstacles_sub': '',
-            'collision_guard': 'False',
+            'topic_obstacles_sub': obstacles_topic,
+            'collision_guard': LaunchConfiguration('lidar_obstacles'),
             'replan_on_failure': 'True',
             'log_level': 'INFO',
         }.items()
@@ -161,5 +194,6 @@ def generate_launch_description():
             route_planner_launch,
             planner_launch,
             follower_launch,
+            pointcloud_pipeline_launch,
         ]),
     ])
