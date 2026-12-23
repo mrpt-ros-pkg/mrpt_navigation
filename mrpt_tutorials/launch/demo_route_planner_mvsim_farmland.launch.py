@@ -24,9 +24,10 @@
 # a low-cost GNSS (MVSim)".
 #
 # The GNSS error (a few meters) puts the vehicle off its lane. With a road
-# detector on the front camera publishing the road center under the vehicle
-# (road_center_topic), the route planner corrects it (road alignment): the
-# planner and the follower then run in its "road_aligned" frame.
+# detector (any detector publishing PointStamped road center points near the
+# vehicle, e.g. from its front camera) on road_center_topic, the route planner
+# corrects it (road alignment): the planner and the follower then run in its
+# "road_aligned" frame.
 #
 # Launch arguments:
 #  - speed_limit: follower speed limit [m/s] (<=0: platform max).
@@ -34,19 +35,19 @@
 #  - georef_topic: geo-reference of MOLA (mrpt_nav_interfaces/GeoreferencingMetadata).
 #  - use_sim_time: True (default) to run on the simulation clock.
 #  - road_center_topic: road center points (PointStamped) for the road
-#    alignment, e.g. /road_detector/road_offset ("": none, default).
+#    alignment ("": none, default).
 #
 # See repo online: https://github.com/mrpt-ros-pkg/mrpt_navigation
 #
 
-from launch import LaunchDescription
-from launch_ros.actions import Node
-from launch.actions import IncludeLaunchDescription, DeclareLaunchArgument, GroupAction
-from launch_ros.actions import SetParameter
-from launch.substitutions import LaunchConfiguration, PythonExpression
-from ament_index_python import get_package_share_directory
-from launch.launch_description_sources import PythonLaunchDescriptionSource
 import os
+
+from ament_index_python import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch_ros.actions import Node, SetParameter
 
 MAP_FRAME = 'enu'
 ALIGNED_FRAME = 'road_aligned'
@@ -103,6 +104,7 @@ def generate_launch_description():
             'topic_georef_sub': LaunchConfiguration('georef_topic'),
             'topic_road_center_sub': LaunchConfiguration('road_center_topic'),
             'frame_id_road_aligned': ALIGNED_FRAME,
+            'use_sim_time': LaunchConfiguration('use_sim_time'),
         }.items()
     )
 
