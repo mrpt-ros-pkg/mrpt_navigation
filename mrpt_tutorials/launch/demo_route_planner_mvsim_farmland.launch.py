@@ -20,8 +20,8 @@
 # odometry (odom -> base_link), at the rear axle, where the car steers from.
 #
 # Start mvsim with MVSIM_DEMO_TRAJECTORY=0 (twist controller) and MOLA in
-# live_georef mode first: see the MOLA tutorial "Map-less geo-referencing with
-# a low-cost GNSS (MVSim)".
+# live_georef mode first: see the MOLA tutorial "Map-less geo-referenced
+# localization with a low-cost GNSS (MVSim demo)".
 #
 # The GNSS error (a few meters) puts the vehicle off its lane. With a road
 # detector (any detector publishing PointStamped road center points near the
