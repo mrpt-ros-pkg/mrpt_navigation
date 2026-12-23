@@ -56,8 +56,8 @@ list and responsibilities:
   until `no_progress_timeout` passes without getting closer to the goal
   (obstacles that blocked a path are remembered for a while). Waypoint
   goals with `wait_if_blocked` never replan around obstacles: the path is cut
-  before them, the search paused, and the full path given back once clear.
-  Services stay one-shot.
+  before them, the search paused, and the full path given back once clear
+  (needs continuous planning; warned otherwise). Services stay one-shot.
   It publishes `~/navigation_status` and `~/navigation_markers` (see its
   README); topic goals received while the PTGs are being built are queued.
 - **mrpt_route_planner**: routes along the roads of a route graph (nav2_route

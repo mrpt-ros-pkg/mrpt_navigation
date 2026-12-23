@@ -214,7 +214,8 @@ thread, so the robot starts moving soon and reacts to obstacles in advance:
    follower being `Blocked` is not replanned for either, and waiting does not
    count toward `no_progress_timeout`: only clearing the way, canceling or
    replacing the goal ends the wait (status `BLOCKED`, reason
-   `waiting_obstacle`).
+   `waiting_obstacle`). This needs `continuous_planning` (without it, the path
+   is not checked while driving, and a warning is logged).
 
 The goal manager's anytime and continuous planning require
 `mrpt_trajectory_follower`: goals end with its status, and a path follower
