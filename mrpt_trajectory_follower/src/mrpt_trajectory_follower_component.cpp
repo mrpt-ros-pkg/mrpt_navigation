@@ -860,6 +860,7 @@ bool TrajectoryFollowerNode::handle_new_path(
 		replan_pending_ = false;
 		last_trajectory_.clear();
 		managed_goal_id_.reset();
+		plain_path_ignored_goal_id_.reset();
 		path_is_partial_ = false;
 		publish_status(STATUS_CANCELED);
 		return false;
@@ -913,8 +914,8 @@ bool TrajectoryFollowerNode::handle_new_path(
 	path_is_partial_ = partial;
 
 	set_reference_path(tr, keepMotion);
-	// Updates of the same path (e.g. a planner refining it) only in debug mode:
-	if (keepMotion)
+	// Updates of the same goal's path (e.g. a planner refining it) only in debug mode:
+	if (sameGoal)
 	{
 		RCLCPP_DEBUG(
 			get_logger(), "Updated reference path with %zu poses%s.", tr.size(),
@@ -1095,6 +1096,7 @@ void TrajectoryFollowerNode::control_tick()
 			}
 			publish_status(to_string(out.status));
 			managed_goal_id_.reset();
+			plain_path_ignored_goal_id_.reset();
 			// Done: never resume this path, whatever moves the robot from now
 			// on. (The path is kept in last_trajectory_, so a re-published
 			// copy of it is still ignored.)

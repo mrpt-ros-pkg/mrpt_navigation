@@ -456,6 +456,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 	uint32_t searchFirstRevision = 1;
 	bool published = false;	 // a path was published for this goal
 	bool publishedFull = false;	 // ...reaching the goal
+	bool loggedFirstPath = false;  // the first path of the goal was logged at INFO
 	bool followerEngaged = false;  // follower acknowledged the current path
 	std::optional<mrpt::graphs::TNodeID> publishedTarget;
 	// The node a partial path was asked for (publishedTarget is the one at
@@ -1122,8 +1123,9 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 			"Goal #%u: published %s path (rev. %u, %zu poses, %.1f m, %.1f s after goal)", goal->id,
 			partial ? "PARTIAL" : "full", revision, pathPoses.size(), pathS.back(),
 			now_seconds() - tGoalStart);
-		if (revision == 1)
+		if (!loggedFirstPath)
 		{
+			loggedFirstPath = true;
 			RCLCPP_INFO_STREAM(get_logger(), pathMsg);
 		}
 		else
@@ -1542,6 +1544,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 			revision = 0;
 			published = false;
 			publishedFull = false;
+			loggedFirstPath = false;
 			followerEngaged = false;
 			waypointAtGoal = false;
 			if (waitCutIdx && *waitCutIdx < pathPoses.size())
@@ -1737,7 +1740,9 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 				if (goal && now_seconds() - tLastHeartbeat > 10.0)
 				{
 					tLastHeartbeat = now_seconds();
-					const bool stalled = !publishedFull || now_seconds() - tLastProgress > 10.0;
+					const bool noProgress = !publishedFull ||
+											now_seconds() - tLastProgress > 10.0 ||
+											followerStatus == FOLLOWER_BLOCKED;
 					const auto progressMsg = mrpt::format(
 						"Goal #%u: %.0f s after the goal, search %.0f s old, %s, follower: %s, "
 						"search %s, last progress %.0f s ago.",
@@ -1746,7 +1751,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 									  : (published ? "partial path published" : "no path yet"),
 						followerStatus.c_str(), planner.search_can_continue() ? "running" : "ended",
 						now_seconds() - tLastProgress);
-					if (stalled)
+					if (noProgress)
 					{
 						RCLCPP_INFO_STREAM(get_logger(), progressMsg);
 					}
