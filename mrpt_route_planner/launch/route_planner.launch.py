@@ -85,7 +85,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'wait_if_blocked', default_value='False',
             description='The planner waits for obstacles on the route to go away, '
-                        'instead of driving around them'),
+                        'instead of driving around them (needs the planner continuous_planning)'),
         DeclareLaunchArgument(
             'robot_pose_max_age', default_value='1.0',
             description='Goals fail if the robot pose (TF) is older than this [s] (0: no check)'),

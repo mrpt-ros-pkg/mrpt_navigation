@@ -177,7 +177,8 @@ class RoutePlannerNodeTest : public ::testing::Test
 		opts.parameter_overrides(params);
 		routePlanner_ = std::make_shared<mrpt_route_planner::RoutePlannerNode>(opts);
 		helper_ = std::make_shared<rclcpp::Node>("test_route_planner_helper");
-		planner_ = std::make_unique<FakePlanner>(helper_);
+		plannerNode_ = std::make_shared<rclcpp::Node>("test_route_fake_planner");
+		planner_ = std::make_unique<FakePlanner>(plannerNode_);
 
 		// The robot at (10, 0), heading +X:
 		tf_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(helper_);
@@ -187,6 +188,7 @@ class RoutePlannerNodeTest : public ::testing::Test
 			helper_, "/mrpt_route_planner_node/navigate_goal");
 		exec_.add_node(routePlanner_);
 		exec_.add_node(helper_);
+		exec_.add_node(plannerNode_);
 		ASSERT_TRUE(spinUntil([this]() { return client_->action_server_is_ready(); }, 10s));
 		// TF and the planner server, seen from the route planner:
 		spinFor(1s);
@@ -196,6 +198,7 @@ class RoutePlannerNodeTest : public ::testing::Test
 	{
 		exec_.remove_node(routePlanner_);
 		exec_.remove_node(helper_);
+		exec_.remove_node(plannerNode_);
 		std::filesystem::remove(graphFile_);
 	}
 
@@ -248,6 +251,20 @@ class RoutePlannerNodeTest : public ::testing::Test
 		return out;
 	}
 
+	/** Sends two goals, the second route reaching the planner before it answers
+	 *  the first one (it is not spun meanwhile). */
+	std::pair<std::shared_ptr<Outcome>, std::shared_ptr<Outcome>> sendTwoQuickGoals()
+	{
+		exec_.remove_node(plannerNode_);
+		const auto first = sendGoal(90.0, 0.0);
+		const auto second = sendGoal(50.0, 40.0);
+		// (the first goal is replaced once the second route was sent)
+		const bool sent = spinUntil([&]() { return first->result.has_value(); }, 5s);
+		exec_.add_node(plannerNode_);
+		EXPECT_TRUE(sent);
+		return {first, second};
+	}
+
 	static geometry_msgs::msg::TransformStamped transform(
 		const rclcpp::Node::SharedPtr& node, const std::string& parent, const std::string& child,
 		double x, double y, double yaw)
@@ -266,6 +283,7 @@ class RoutePlannerNodeTest : public ::testing::Test
 	std::string graphFile_;
 	std::shared_ptr<mrpt_route_planner::RoutePlannerNode> routePlanner_;
 	rclcpp::Node::SharedPtr helper_;
+	rclcpp::Node::SharedPtr plannerNode_;
 	std::unique_ptr<FakePlanner> planner_;
 	std::shared_ptr<tf2_ros::StaticTransformBroadcaster> tf_;
 	rclcpp_action::Client<NavigateGoal>::SharedPtr client_;
@@ -382,13 +400,30 @@ TEST_F(RoutePlannerNodeTest, QuickRoutesWithTheNewestRejected)
 	// it accepts, and it rejects the second one: nothing must keep driving.
 	planner_->delay = rclcpp::Duration::from_seconds(10.0);
 	planner_->rejectFrom = 1;
-	const auto first = sendGoal(90.0, 0.0);
-	const auto second = sendGoal(50.0, 40.0);
+	const auto goals = sendTwoQuickGoals();
+	const auto& second = goals.second;
+	EXPECT_EQ(goals.first->result->result->state.reason, "replaced");
 	ASSERT_TRUE(spinUntil([&]() { return second->result.has_value(); }, 5s));
 	EXPECT_EQ(second->result->code, rclcpp_action::ResultCode::ABORTED);
 	EXPECT_EQ(second->result->result->state.reason, "planning_error");
-	ASSERT_TRUE(spinUntil([&]() { return first->result.has_value(); }, 5s));
-	EXPECT_EQ(first->result->result->state.reason, "replaced");
+	EXPECT_EQ(planner_->received.size(), 1u);
+	EXPECT_TRUE(spinUntil([&]() { return planner_->canceled == 1; }, 5s));
+}
+
+TEST_F(RoutePlannerNodeTest, QuickRoutesAllRejected)
+{
+	// A route being driven, then two more sent before the planner answers the
+	// first of them, and it rejects both: the first route must stop.
+	planner_->delay = rclcpp::Duration::from_seconds(10.0);
+	const auto driving = sendGoal(70.0, 0.0);
+	ASSERT_TRUE(spinUntil([&]() { return planner_->received.size() == 1; }, 5s));
+	spinFor(200ms);
+	planner_->rejectFrom = 1;
+	const auto second = sendTwoQuickGoals().second;
+	ASSERT_TRUE(spinUntil([&]() { return second->result.has_value(); }, 5s));
+	EXPECT_EQ(second->result->result->state.reason, "planning_error");
+	ASSERT_TRUE(driving->result.has_value());
+	EXPECT_EQ(driving->result->result->state.reason, "replaced");
 	EXPECT_EQ(planner_->received.size(), 1u);
 	EXPECT_TRUE(spinUntil([&]() { return planner_->canceled == 1; }, 5s));
 }
@@ -435,12 +470,16 @@ class RoutePlannerGeodeticTest : public RoutePlannerNodeTest
 		spinFor(500ms);
 	}
 
-	void publishGeoreference()
+	void publishGeoreference(bool valid = true)
 	{
-		pubGeoref_ = helper_->create_publisher<mrpt_nav_interfaces::msg::GeoreferencingMetadata>(
-			GEOREF_TOPIC, rclcpp::QoS(1).transient_local().reliable());
+		if (!pubGeoref_)
+		{
+			pubGeoref_ =
+				helper_->create_publisher<mrpt_nav_interfaces::msg::GeoreferencingMetadata>(
+					GEOREF_TOPIC, rclcpp::QoS(1).transient_local().reliable());
+		}
 		mrpt_nav_interfaces::msg::GeoreferencingMetadata msg;
-		msg.valid = true;
+		msg.valid = valid;
 		msg.latitude = DATUM_LAT;
 		msg.longitude = DATUM_LON;
 		msg.height = DATUM_HEIGHT;
@@ -459,6 +498,21 @@ TEST_F(RoutePlannerGeodeticTest, NoGeoreferenceYet)
 	EXPECT_EQ(out->result->code, rclcpp_action::ResultCode::ABORTED);
 	EXPECT_EQ(out->result->result->state.reason, "planning_error");
 	EXPECT_TRUE(planner_->received.empty());
+}
+
+TEST_F(RoutePlannerGeodeticTest, GeoreferenceWithdrawn)
+{
+	publishGeoreference();
+	const auto placed = sendGoal(5.0, 90.0);
+	ASSERT_TRUE(spinUntil([&]() { return placed->result.has_value(); }, 10s));
+	EXPECT_EQ(placed->result->code, rclcpp_action::ResultCode::SUCCEEDED);
+	// Not valid anymore (e.g. another map): no routes with the previous one.
+	publishGeoreference(false);
+	const auto out = sendGoal(5.0, 90.0);
+	ASSERT_TRUE(spinUntil([&]() { return out->result.has_value(); }, 5s));
+	EXPECT_EQ(out->result->code, rclcpp_action::ResultCode::ABORTED);
+	EXPECT_EQ(out->result->result->state.reason, "planning_error");
+	EXPECT_EQ(planner_->received.size(), 1u);
 }
 
 TEST_F(RoutePlannerGeodeticTest, RouteInMapFrame)

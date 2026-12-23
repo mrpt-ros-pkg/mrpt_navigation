@@ -28,8 +28,8 @@ so graphs can be shared with it:
     OpenStreetMap. They are converted to the ENU frame (`frame_id_enu`) at the
     datum of the geo-reference on `topic_georef_sub`
     (`mrpt_nav_interfaces/GeoreferencingMetadata`, as published by MOLA or
-    `mrpt_map_server`), and placed in `frame_id_map` with TF; until then, goals
-    fail (`planning_error`).
+    `mrpt_map_server`), and placed in `frame_id_map` with TF; until then, or
+    while it is reported not valid, goals fail (`planning_error`).
 - Edges: features with the integer `startid` and `endid` of their nodes (and an
   integer `id`, not used: repeated ones are accepted, with a warning). Edges
   are directed: a two-way road has one in each direction. Optional `metadata`:
@@ -75,7 +75,7 @@ Launch file: `launch/route_planner.launch.py` (also with `use_sim_time`, and
 | `mid_waypoints_allowed_distance` | 3.0 | Allowed distance to reach (or skip) intermediate waypoints [m]. |
 | `final_waypoint_allowed_distance` | 1.5 | Allowed distance to reach the goal [m]. |
 | `start_lookahead_time` | 3.0 | The first waypoint is this far ahead (in time) of a moving robot [s], as the planner starts from there. |
-| `wait_if_blocked` | false | Sent with the routes to the planner: if true, it waits for obstacles on the route to go away instead of driving around them. |
+| `wait_if_blocked` | false | Sent with the routes to the planner: if true, it waits for obstacles on the route to go away instead of driving around them. It needs the planner with `continuous_planning` (otherwise it does not check the path while driving, and warns). |
 | `robot_pose_max_age` | 1.0 | Goals fail (`no_robot_pose`) if the robot pose from TF is older than this [s] (0: no check; static transforms are never old). |
 | `topic_road_center_sub` | (empty) | Points of the road center line (`PointStamped`), for the road alignment (empty: none). |
 | `frame_id_road_aligned` | `road_aligned` | TF frame published with the road alignment, where routes are then sent. |

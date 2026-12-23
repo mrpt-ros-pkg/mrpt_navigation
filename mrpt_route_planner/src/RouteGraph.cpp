@@ -377,7 +377,8 @@ std::optional<Route> RouteGraph::route(
 	const std::size_t ks = startSnap.first;
 	const TPoint2D ps = startSnap.second;
 	const std::size_t kg = goalSnap.first;
-	const TPoint2D pg = goalSnap.second;
+	// (a goal at the start is that same point)
+	const TPoint2D pg = dist(ps, goalSnap.second) < SAME_POINT ? ps : goalSnap.second;
 	const Segment& s0 = segments_[ks];
 	const Segment& sg = segments_[kg];
 	const TPoint2D heading(std::cos(start.phi), std::sin(start.phi));
@@ -540,7 +541,7 @@ std::vector<TPoint2D> laneAlong(const Route& route, double spacing, double smoot
 		const auto& a = route[i - 1].pt;
 		const auto& b = route[i].pt;
 		const double len = dist(a, b);
-		if (len < 1e-6)
+		if (len < SAME_POINT)
 		{
 			continue;
 		}

@@ -395,6 +395,13 @@ TEST(RouteGraph, GoalAtTheStartAlongTheHeading)
 	ASSERT_EQ(lane1.size(), 1u);
 	EXPECT_NEAR(lane1[0].x, 20, 1e-9);
 	EXPECT_NEAR(lane1[0].y, 1, 1e-9);
+	// The same, heading -X, with the goal a fraction of a millimeter away:
+	const auto r1b = g1.route(TPose2D(20, 0.5, M_PI), TPoint2D(20.0005, 0), 50.0);
+	ASSERT_TRUE(r1b.has_value());
+	const auto lane1b = mrpt_route_planner::laneAlong(*r1b);
+	ASSERT_EQ(lane1b.size(), 1u);
+	EXPECT_NEAR(lane1b[0].x, 20, 1e-9);
+	EXPECT_NEAR(lane1b[0].y, 1, 1e-9);
 
 	// On a two-way road, the lane of the heading (-X):
 	const auto g2 = RouteGraph::FromGeoJSON(makeGraph(T_PTS, T_EDGES));

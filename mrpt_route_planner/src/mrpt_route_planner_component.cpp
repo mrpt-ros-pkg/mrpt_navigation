@@ -238,6 +238,26 @@ void RoutePlannerNode::onGeoreference(const mrpt_nav_interfaces::msg::Georeferen
 {
 	if (!msg.valid)
 	{
+		// (e.g. the map changed to one without geo-reference): the graph placed
+		// with the previous datum, if any, is not valid anymore.
+		bool withdrawn = false;
+		{
+			std::lock_guard<std::mutex> lck(graph_mtx_);
+			withdrawn = graph_ != nullptr;
+			graph_.reset();
+			datum_.reset();
+		}
+		if (withdrawn)
+		{
+			RCLCPP_WARN(
+				get_logger(), "The geo-reference is not valid anymore: no routes until a new one");
+			visualization_msgs::msg::Marker m;
+			m.action = visualization_msgs::msg::Marker::DELETEALL;
+			visualization_msgs::msg::MarkerArray roads;
+			roads.markers.push_back(m);
+			pub_roads_->publish(roads);
+			roads_graph_.reset();
+		}
 		return;
 	}
 	const mrpt::topography::TGeodeticCoords datum(msg.latitude, msg.longitude, msg.height);
@@ -688,7 +708,7 @@ void RoutePlannerNode::startRoute(
 	if (!g)
 	{
 		fail(
-			"planning_error", "no geo-reference yet to place the geodetic route graph (topic '" +
+			"planning_error", "no valid geo-reference to place the geodetic route graph (topic '" +
 								  topic_georef_sub_ + "')");
 		return;
 	}
@@ -790,6 +810,11 @@ void RoutePlannerNode::startRoute(
 			if (plannerGoal)
 			{
 				cancelPlannerGoal(plannerGoal);
+			}
+			else if (previousPlannerGoal)
+			{
+				// (it was rejected, so the planner still drives the route it replaced)
+				cancelPlannerGoal(previousPlannerGoal);
 			}
 			return;
 		}
