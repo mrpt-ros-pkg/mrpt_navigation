@@ -16,6 +16,8 @@
 
   <exec_depend>teleop_twist_keyboard</exec_depend>
   <exec_depend>mvsim</exec_depend>
+  <exec_depend>mrpt_route_planner</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
 
   <depend>ament_cmake_lint_cmake</depend>
   <depend>ament_cmake_xmllint</depend>
