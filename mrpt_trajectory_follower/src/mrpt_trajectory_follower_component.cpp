@@ -794,11 +794,16 @@ void TrajectoryFollowerNode::callback_path(const nav_msgs::msg::Path& msg)
 		// ReferencePath): ignore it also published as a plain Path.
 		if (managed_goal_id_ && have_trajectory_ && msg.poses.size() >= 2)
 		{
-			RCLCPP_WARN_THROTTLE(
-				get_logger(), *get_clock(), 10000,
-				"Ignoring a plain Path: the current path comes from a planner that publishes "
-				"ReferencePath messages (goal #%u).",
-				*managed_goal_id_);
+			// Expected when the planner publishes both: said once per goal.
+			if (plain_path_ignored_goal_id_ != managed_goal_id_)
+			{
+				plain_path_ignored_goal_id_ = managed_goal_id_;
+				RCLCPP_INFO(
+					get_logger(),
+					"Goal #%u: ignoring plain Path messages while following its planner's "
+					"ReferencePath ones.",
+					*managed_goal_id_);
+			}
 			return;
 		}
 	}
@@ -908,9 +913,19 @@ bool TrajectoryFollowerNode::handle_new_path(
 	path_is_partial_ = partial;
 
 	set_reference_path(tr, keepMotion);
-	RCLCPP_INFO(
-		get_logger(), "%s reference path with %zu poses%s.", keepMotion ? "Updated" : "New",
-		tr.size(), partial ? " (partial)" : "");
+	// Updates of the same path (e.g. a planner refining it) only in debug mode:
+	if (keepMotion)
+	{
+		RCLCPP_DEBUG(
+			get_logger(), "Updated reference path with %zu poses%s.", tr.size(),
+			partial ? " (partial)" : "");
+	}
+	else
+	{
+		RCLCPP_INFO(
+			get_logger(), "New reference path with %zu poses%s.", tr.size(),
+			partial ? " (partial)" : "");
+	}
 	return true;
 }
 

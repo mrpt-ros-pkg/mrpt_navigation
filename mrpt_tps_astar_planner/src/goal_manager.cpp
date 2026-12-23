@@ -775,7 +775,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 				pathPoses.resize(idx + 1);
 				pathS.resize(idx + 1);
 				rootIdx = idx;
-				RCLCPP_INFO(
+				RCLCPP_DEBUG(
 					get_logger(),
 					"Goal #%u: robot moving at %.2f m/s: the search starts %.1f m ahead on its "
 					"path, at (%.2f, %.2f).",
@@ -1117,11 +1117,19 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 		pub_tentative_path_->publish(
 			to_path_msg(pathPoses, rootIdx, pathPoses.size(), frame_id_map_, stamp));
 
-		RCLCPP_INFO(
-			get_logger(),
+		// The first path of each goal, then its updates only in debug mode:
+		const auto pathMsg = mrpt::format(
 			"Goal #%u: published %s path (rev. %u, %zu poses, %.1f m, %.1f s after goal)", goal->id,
 			partial ? "PARTIAL" : "full", revision, pathPoses.size(), pathS.back(),
 			now_seconds() - tGoalStart);
+		if (revision == 1)
+		{
+			RCLCPP_INFO_STREAM(get_logger(), pathMsg);
+		}
+		else
+		{
+			RCLCPP_DEBUG_STREAM(get_logger(), pathMsg);
+		}
 		return true;
 	};
 
@@ -1409,7 +1417,7 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 	auto nextWaypoint = [&]()
 	{
 		waypointAtGoal = false;
-		RCLCPP_INFO(
+		RCLCPP_DEBUG(
 			get_logger(), "Goal #%u: waypoint %zu/%zu at (%.2f, %.2f) reached.", goal->id,
 			goal->current + 1, goal->waypoints.size(), goal->pose.x, goal->pose.y);
 		goal->current++;
@@ -1724,12 +1732,13 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 					}
 				}
 
-				// Progress log, to diagnose searches that do not finish:
+				// Progress log, to diagnose searches that do not finish (in debug
+				// mode while the goal makes progress):
 				if (goal && now_seconds() - tLastHeartbeat > 10.0)
 				{
 					tLastHeartbeat = now_seconds();
-					RCLCPP_INFO(
-						get_logger(),
+					const bool stalled = !publishedFull || now_seconds() - tLastProgress > 10.0;
+					const auto progressMsg = mrpt::format(
 						"Goal #%u: %.0f s after the goal, search %.0f s old, %s, follower: %s, "
 						"search %s, last progress %.0f s ago.",
 						goal->id, now_seconds() - tGoalStart, now_seconds() - tSearchStart,
@@ -1737,6 +1746,14 @@ void TPS_Astar_Planner_Node::goal_manager_loop()
 									  : (published ? "partial path published" : "no path yet"),
 						followerStatus.c_str(), planner.search_can_continue() ? "running" : "ended",
 						now_seconds() - tLastProgress);
+					if (stalled)
+					{
+						RCLCPP_INFO_STREAM(get_logger(), progressMsg);
+					}
+					else
+					{
+						RCLCPP_DEBUG_STREAM(get_logger(), progressMsg);
+					}
 				}
 
 				// Without the follower status, reached goals never end as succeeded
