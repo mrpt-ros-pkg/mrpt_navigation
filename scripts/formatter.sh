@@ -19,6 +19,7 @@ find \
     mrpt_pf_localization \
     mrpt_pointcloud_pipeline \
     mrpt_reactivenav2d \
+    mrpt_route_planner \
     mrpt_tps_astar_planner \
     mrpt_trajectory_follower \
     mrpt_tutorials \

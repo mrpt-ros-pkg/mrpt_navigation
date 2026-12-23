@@ -56,10 +56,20 @@ list and responsibilities:
   until `no_progress_timeout` passes without getting closer to the goal
   (obstacles that blocked a path are remembered for a while). Waypoint
   goals with `wait_if_blocked` never replan around obstacles: the path is cut
-  before them, the search paused, and the full path given back once clear.
-  Services stay one-shot.
+  before them, the search paused, and the full path given back once clear
+  (needs continuous planning; warned otherwise). Services stay one-shot.
   It publishes `~/navigation_status` and `~/navigation_markers` (see its
   README); topic goals received while the PTGs are being built are queued.
+- **mrpt_route_planner**: routes along the roads of a route graph (nav2_route
+  GeoJSON: directed edges, `lane_offset` metadata, edge ids and other fields
+  ignored; nodes in any TF frame, or WGS84 lon/lat placed with a
+  `GeoreferencingMetadata` datum), with A* (U-turn penalty), sent as lane
+  waypoints to the planner's `NavigateWaypoints`; serves `~/navigate_goal`
+  (`NavigateGoal`) and a goal topic (remap the planner's `/goal_pose`). Goals
+  failing before reaching the planner do not replace the current route.
+  `RouteGraph` is ROS-independent. Optional road alignment (`RoadAlignment`,
+  Kalman filter) from road center points: TF `frame_id_map` -> `road_aligned`
+  (predicted, rate limited), where routes and `~/roads` go.
 - **mrpt_trajectory_follower**: node that accurately follows a reference
   pose+speed path (pure pursuit) with predictive safety, a last-resort
   collision guard on every command, run-time speed limit, and optional
@@ -83,6 +93,10 @@ list and responsibilities:
   uses mvsim's own world files, 3D LiDAR obstacles and ground-truth
   localization; its static maps (`maps/mvsim_*_obstacles.mm`) are built with
   `maps/generate_mvsim_obstacle_maps.sh` (`mvsim slice` + `txt2mm`).
+  `demo_route_planner_mvsim_farmland` drives mvsim's farmland pickup to
+  clicked goals along its roads (`mrpt_route_planner`, geodetic graph) on
+  MOLA's map-less GNSS localization, in its leveled `enu` frame (no ground truth);
+  `road_center_topic:=` (a camera road detector) enables the road alignment.
 - **mrpt_navigation**: metapackage depending on all of the above; holds the
   end-to-end navigation tests in simulation (`mrpt_navigation/test/`), run
   with mvsim's ideal twist controllers; `MRPT_NAV_TEST_LOG` saves traces to

@@ -1,0 +1,25 @@
+%YAML 1.2
+---
+# mrpt_tps_astar_planner A* parameters for the mvsim "pickup" vehicle
+# (ptgs_mvsim_pickup.ini), planning between waypoints along roads.
+grid_resolution_xy: 0.50    # [meters]
+grid_resolution_yaw: 10.0   # [deg]
+
+max_ptg_trajectories_to_explore: 20
+max_ptg_speeds_to_explore: 1
+# Within the 2 s the PTGs take to reach their 10 m reference distance:
+ptg_sample_timestamps: [0.5, 1.0, 1.8]  # seconds
+
+heuristic_heading_weight: 0.25
+# Exact A*: searches between waypoints are short, and weighted A* paths wander
+# away from the straight line between them:
+heuristic_epsilon: 1.0
+
+use_reeds_shepp_heuristic: true
+use_reeds_shepp_expansion: true
+reeds_shepp_expansion_max_length: 15.0  # [m]
+
+SE2_metricAngleWeight: 2.0
+pathInterpolatedSegments: 3
+
+maximumComputationTime: 10.0  # [seconds]

@@ -193,6 +193,13 @@ void TPS_Astar_Planner_Node::submit_goal(ActiveGoal g)
 				"deg)%s",
 				id, totalWaypoints, goalInMap.x, goalInMap.y, mrpt::RAD2DEG(goalInMap.phi),
 				waitIfBlocked ? ", waiting at obstacles (no detours)" : "");
+			if (waitIfBlocked && !continuous_planning_)
+			{
+				RCLCPP_WARN_ONCE(
+					get_logger(),
+					"Goals with wait_if_blocked need continuous_planning: without it, obstacles "
+					"on the path are not checked while driving");
+			}
 		}
 		else
 		{
