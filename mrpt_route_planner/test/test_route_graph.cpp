@@ -383,6 +383,46 @@ TEST(RouteGraph, GoalAtTheStart)
 	EXPECT_NEAR(lane[0].y, -1, 1e-9);
 }
 
+TEST(RouteGraph, GoalAtTheStartAlongTheHeading)
+{
+	// One-way road 1 -> 0 (toward -X), start and goal projecting onto the same
+	// point: it is reached, in the lane of that edge (to the right of -X: +Y).
+	const std::vector<TPoint2D> pts = {{0, 0}, {100, 0}};
+	const auto g1 = RouteGraph::FromGeoJSON(makeGraph(pts, {{1, 0, false}}));
+	const auto r1 = g1.route(TPose2D(20, 0.5, 0), TPoint2D(20, 3), 50.0);
+	ASSERT_TRUE(r1.has_value());
+	const auto lane1 = mrpt_route_planner::laneAlong(*r1);
+	ASSERT_EQ(lane1.size(), 1u);
+	EXPECT_NEAR(lane1[0].x, 20, 1e-9);
+	EXPECT_NEAR(lane1[0].y, 1, 1e-9);
+
+	// On a two-way road, the lane of the heading (-X):
+	const auto g2 = RouteGraph::FromGeoJSON(makeGraph(T_PTS, T_EDGES));
+	const auto r2 = g2.route(TPose2D(20, 1, M_PI), TPoint2D(20, 2), 50.0);
+	ASSERT_TRUE(r2.has_value());
+	const auto lane2 = mrpt_route_planner::laneAlong(*r2);
+	ASSERT_EQ(lane2.size(), 1u);
+	EXPECT_NEAR(lane2[0].x, 20, 1e-9);
+	EXPECT_NEAR(lane2[0].y, 1, 1e-9);
+}
+
+TEST(RouteGraph, GoalAtTheEndOfItsSegment)
+{
+	// A (0,0), B (10,0), C (0,10), with one-way edges B -> A and C -> A: the
+	// goal projects onto A of both segments (B-A taken), reached along C -> A.
+	const std::vector<TPoint2D> pts = {{0, 0}, {10, 0}, {0, 10}};
+	const auto g = RouteGraph::FromGeoJSON(makeGraph(pts, {{1, 0, false}, {2, 0, false}}));
+	const auto r = g.route(TPose2D(0, 8, -M_PI / 2), TPoint2D(-1, -1), 50.0);
+	ASSERT_TRUE(r.has_value());
+	EXPECT_NEAR(routeLength(*r), 8, 1e-9);
+	EXPECT_NEAR(r->back().pt.x, 0, 1e-9);
+	EXPECT_NEAR(r->back().pt.y, 0, 1e-9);
+	// In the lane of C -> A (toward -Y, its right is -X):
+	const auto lane = mrpt_route_planner::laneAlong(*r);
+	EXPECT_NEAR(lane.back().x, -1, 1e-9);
+	EXPECT_NEAR(lane.back().y, 0, 1e-9);
+}
+
 TEST(RouteGraph, WaypointsAlong)
 {
 	const std::vector<TPoint2D> line = {{0, 0}, {50, 0}, {100, 0}};
@@ -409,6 +449,13 @@ TEST(RouteGraph, GeodeticNodes)
 {"type": "Feature", "properties": {"id": 2, "startid": 0, "endid": 1}, "geometry": {"type": "LineString", "coordinates": [[-2.0, 37.6], [-1.9988677337, 37.5999999946]]}}
 ]})";
 	EXPECT_EQ(RouteGraph::FrameOfGeoJSON(text), mrpt_route_planner::GEODETIC_FRAME);
+	// (only nodes tell the frame)
+	std::string edgeFirst = text;
+	edgeFirst.insert(
+		edgeFirst.find("{\"type\": \"Feature\""),
+		R"({"type": "Feature", "properties": {"id": 3, "frame": "map", "startid": 1, "endid": 0}, "geometry": {"type": "LineString", "coordinates": []}},
+)");
+	EXPECT_EQ(RouteGraph::FrameOfGeoJSON(edgeFirst), mrpt_route_planner::GEODETIC_FRAME);
 	EXPECT_ANY_THROW(RouteGraph::FromGeoJSON(text));  // no datum
 
 	const auto g =

@@ -49,8 +49,9 @@ class RoutePlannerNode : public rclcpp::Node
 	using PlannerGoalHandle = rclcpp_action::ClientGoalHandle<NavigateWaypoints>;
 
 	/** The waypoints to drive along the roads from `robot` (moving at `speed`
-	 *  [m/s]) to `goal`, and the lane polyline, all in frame_id_map, where the
-	 *  graph frame is at `graphPose` (empty waypoints if there is no route). */
+	 *  [m/s]) to `goal`, and the lane polyline, all in the frame of the routes
+	 *  (frame_id_map, or the road aligned one), where the graph frame is at
+	 *  `graphPose` (empty waypoints if there is no route). */
 	struct RoutePlan
 	{
 		mrpt_msgs::msg::WaypointSequence waypoints;

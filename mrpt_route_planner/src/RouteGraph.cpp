@@ -31,6 +31,9 @@ namespace
 {
 constexpr std::size_t NONE = std::numeric_limits<std::size_t>::max();
 
+// Points closer than this are the same one [m]:
+constexpr double SAME_POINT = 1e-3;
+
 double dot(const TPoint2D& a, const TPoint2D& b) { return a.x * b.x + a.y * b.y; }
 
 double dist(const TPoint2D& a, const TPoint2D& b) { return (a - b).norm(); }
@@ -77,6 +80,11 @@ std::string RouteGraph::FrameOfGeoJSON(const std::string& text)
 	const auto j = nlohmann::json::parse(text);
 	for (const auto& f : j.value("features", nlohmann::json::array()))
 	{
+		// (nodes only: as in FromGeoJSON(), the frame of other features is not used)
+		if (!f.contains("geometry") || f["geometry"].value("type", "") != "Point")
+		{
+			continue;
+		}
 		const auto props = f.value("properties", nlohmann::json::object());
 		if (props.contains("frame"))
 		{
@@ -322,15 +330,28 @@ std::optional<RouteGraph::RoadPoint> RouteGraph::nearestRoad(
 		return std::nullopt;
 	}
 	const auto [k, q] = nearestSegment(p, heading, window);
-	const auto& s = segments_[k];
-	// Its edge along the heading, if any:
-	const TPoint2D h(std::cos(heading), std::sin(heading));
-	const bool alongAB = dot(nodes_[s.b] - nodes_[s.a], h) >= 0;
-	const auto e =
-		alongAB ? (s.edge_ab ? s.edge_ab : s.edge_ba) : (s.edge_ba ? s.edge_ba : s.edge_ab);
-	const auto& edge = edges_[*e];
+	const auto& edge =
+		edges_[edgeAlong(segments_[k], TPoint2D(std::cos(heading), std::sin(heading)))];
 	const auto dir = nodes_[edge.to] - nodes_[edge.from];
 	return RoadPoint{q, dir * (1.0 / std::max(dir.norm(), 1e-9)), edge.lane_offset};
+}
+
+std::size_t RouteGraph::edgeAlong(const Segment& s, const TPoint2D& dir) const
+{
+	const bool alongAB = dot(nodes_[s.b] - nodes_[s.a], dir) >= 0;
+	return *(alongAB ? (s.edge_ab ? s.edge_ab : s.edge_ba) : (s.edge_ba ? s.edge_ba : s.edge_ab));
+}
+
+std::optional<std::size_t> RouteGraph::edgeBetween(std::size_t from, std::size_t to) const
+{
+	for (const auto ei : outEdges_[from])
+	{
+		if (edges_[ei].to == to)
+		{
+			return ei;
+		}
+	}
+	return std::nullopt;
 }
 
 double RouteGraph::distanceTo(const TPoint2D& p) const
@@ -393,7 +414,12 @@ std::optional<Route> RouteGraph::route(
 				const bool back = dot(nodes_[m] - ps, heading) < 0;
 				moves.push_back({m, other, dist(ps, nodes_[m]) + (back ? uturnPenalty : 0.0), *e});
 			}
-			if (ks == kg)
+			if (dist(ps, pg) < SAME_POINT)
+			{
+				// Already at the goal: in the lane along the heading (or the only one)
+				moves.push_back({G, S, 0.0, edgeAlong(s0, heading)});
+			}
+			else if (ks == kg)
 			{
 				// Straight to the goal, on the same segment:
 				const bool forward = dot(pg - ps, nodes_[s0.b] - nodes_[s0.a]) >= 0;
@@ -410,6 +436,16 @@ std::optional<Route> RouteGraph::route(
 		{
 			const auto& e = edges_[ei];
 			moves.push_back({e.to, n, e.length + (e.to == prev ? uturnPenalty : 0.0), ei});
+		}
+		// At the goal (an end of its segment), whatever the directions of that
+		// segment: in the lane of the edge driven to it.
+		if (dist(nodes_[n], pg) < SAME_POINT)
+		{
+			const auto e = edgeBetween(prev, n);
+			if (e)
+			{
+				moves.push_back({G, n, 0.0, *e});
+			}
 		}
 		// Onto the goal segment, from either end:
 		const std::tuple<std::size_t, std::size_t, std::optional<std::size_t>> ends[2] = {

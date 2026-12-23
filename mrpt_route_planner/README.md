@@ -60,7 +60,7 @@ Launch file: `launch/route_planner.launch.py` (also with `use_sim_time`, and
 | Name | Default | Description |
 |---|---|---|
 | `graph_file` | (required) | Route graph file. |
-| `frame_id_map` | `map` | Frame of the planner, where routes are sent. Goals in other frames are transformed with TF. |
+| `frame_id_map` | `map` | Frame of the planner, where routes are sent. Goals are transformed with TF into the frame of the routes (at their stamp, or with the latest transform); an empty goal frame is this one. |
 | `frame_id_robot` | `base_link` | Robot frame (the planner one). Its TF gives the robot pose and speed. |
 | `planner_action` | `/mrpt_tps_astar_planner_node/navigate_waypoints` | `NavigateWaypoints` action server that drives the routes. |
 | `topic_goal_sub` | `/goal_pose` | Goals (`PoseStamped`) to drive to along the roads (empty: none). |
@@ -111,7 +111,8 @@ rejected. It is published as the TF `frame_id_map` -> `frame_id_road_aligned`
 (predicted to the current time, and rate limited by `road_alignment_max_rate`):
 in that frame the robot pose is corrected and the graph keeps its coordinates.
 Routes are then sent in it, so the planner and the trajectory follower must work
-in that frame. Its status is logged every 30 s while points arrive.
+in that frame, and goals are transformed into it (a goal picked on the roads, as
+drawn on `~/roads`, lands on that road). Its status is logged every 30 s while points arrive.
 
 The road center points:
 

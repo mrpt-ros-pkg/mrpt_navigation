@@ -284,6 +284,7 @@ void RoutePlannerNode::updateRoads()
 	// In the frame of the routes, where the graph keeps its coordinates:
 	m.header.frame_id = routeFrame();
 	m.header.stamp = now();
+	m.frame_locked = true;	// (that frame moves with the road alignment)
 	m.ns = "roads";
 	m.id = 0;
 	m.type = visualization_msgs::msg::Marker::LINE_LIST;
@@ -644,25 +645,36 @@ void RoutePlannerNode::startRoute(
 		finishGoal(handle, NavigationFinalStatus::STATUS_ERROR, reason, message);
 	};
 
-	// The goal, in frame_id_map (empty frame: already there):
-	geometry_msgs::msg::PoseStamped goalInMap = goal;
-	if (!goal.header.frame_id.empty() && goal.header.frame_id != frame_id_map_)
+	// The goal, in the frame of the routes (an empty frame is frame_id_map), at
+	// its stamp (or with the latest transform, if there is none then):
+	const std::string& goalFrame =
+		goal.header.frame_id.empty() ? frame_id_map_ : goal.header.frame_id;
+	geometry_msgs::msg::PoseStamped goalInRouteFrame = goal;
+	if (goalFrame != routeFrame())
 	{
 		try
 		{
-			const auto tf = tf_buffer_->lookupTransform(
-				frame_id_map_, goal.header.frame_id, tf2::TimePointZero);
-			tf2::doTransform(goal, goalInMap, tf);
+			geometry_msgs::msg::TransformStamped tf;
+			try
+			{
+				tf = tf_buffer_->lookupTransform(
+					routeFrame(), goalFrame, tf2_ros::fromMsg(goal.header.stamp));
+			}
+			catch (const tf2::TransformException&)
+			{
+				tf = tf_buffer_->lookupTransform(routeFrame(), goalFrame, tf2::TimePointZero);
+			}
+			tf2::doTransform(goal, goalInRouteFrame, tf);
 		}
 		catch (const tf2::TransformException& e)
 		{
 			fail(
-				"invalid_goal", "cannot transform the goal from '" + goal.header.frame_id +
-									"' to '" + frame_id_map_ + "': " + e.what());
+				"invalid_goal", "cannot transform the goal from '" + goalFrame + "' to '" +
+									routeFrame() + "': " + e.what());
 			return;
 		}
 	}
-	const TPoint2D goalPt(goalInMap.pose.position.x, goalInMap.pose.position.y);
+	const TPoint2D goalPt(goalInRouteFrame.pose.position.x, goalInRouteFrame.pose.position.y);
 
 	double speed = 0;
 	std::string poseError;
@@ -761,14 +773,25 @@ void RoutePlannerNode::startRoute(
 		[this, id, previousPlannerGoal](const PlannerGoalHandle::SharedPtr& plannerGoal)
 	{
 		std::shared_ptr<GoalHandleNavigateGoal> h;
+		bool replaced = false;
 		{
 			std::lock_guard<std::mutex> lck(mtx_);
-			if (id != route_id_)
+			replaced = id != route_id_;
+			if (!replaced)
 			{
-				return;	 // (the planner replaces it by the newer one)
+				planner_goal_ = plannerGoal;
+				h = active_goal_;
 			}
-			planner_goal_ = plannerGoal;
-			h = active_goal_;
+		}
+		if (replaced)
+		{
+			// A newer route was sent meanwhile: stop this one, as nothing tracks it
+			// (and the planner may reject the newer one).
+			if (plannerGoal)
+			{
+				cancelPlannerGoal(plannerGoal);
+			}
+			return;
 		}
 		if (!plannerGoal)
 		{

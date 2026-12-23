@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <mrpt_route_planner/mrpt_route_planner_node.hpp>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
@@ -71,7 +72,8 @@ const std::string ROAD_CENTER_TOPIC = "/test_route_planner_road_center";
 
 /** NavigateWaypoints server which records the sequences, and after `delay`
  *  sends one feedback and succeeds (or ends canceled, if asked to). With
- *  `reject`, it rejects new goals. */
+ *  `reject`, it rejects new goals, and so it does from the `rejectFrom`-th one
+ *  (counting from 0). */
 class FakePlanner
 {
    public:
@@ -83,8 +85,9 @@ class FakePlanner
 			node_, PLANNER_ACTION,
 			[this](const rclcpp_action::GoalUUID&, std::shared_ptr<const NavigateWaypoints::Goal>)
 			{
-				return reject ? rclcpp_action::GoalResponse::REJECT
-							  : rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+				const bool rejected = reject || requests_++ >= rejectFrom;
+				return rejected ? rclcpp_action::GoalResponse::REJECT
+								: rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 			},
 			[](const std::shared_ptr<Handle>) { return rclcpp_action::CancelResponse::ACCEPT; },
 			[this](const std::shared_ptr<Handle> h)
@@ -98,6 +101,7 @@ class FakePlanner
 	std::vector<mrpt_msgs::msg::WaypointSequence> received;
 	rclcpp::Duration delay = rclcpp::Duration::from_seconds(0.2);
 	bool reject = false;
+	int rejectFrom = std::numeric_limits<int>::max();
 	int canceled = 0;
 
    private:
@@ -138,6 +142,7 @@ class FakePlanner
 	rclcpp_action::Server<NavigateWaypoints>::SharedPtr server_;
 	rclcpp::TimerBase::SharedPtr timer_;
 	std::vector<std::pair<std::shared_ptr<Handle>, rclcpp::Time>> pending_;
+	int requests_ = 0;
 };
 
 class RoutePlannerNodeTest : public ::testing::Test
@@ -371,6 +376,23 @@ TEST_F(RoutePlannerNodeTest, RejectedRouteStopsThePreviousOne)
 	EXPECT_EQ(first->result->result->state.reason, "replaced");
 }
 
+TEST_F(RoutePlannerNodeTest, QuickRoutesWithTheNewestRejected)
+{
+	// The second route is sent before the planner answers the first one, which
+	// it accepts, and it rejects the second one: nothing must keep driving.
+	planner_->delay = rclcpp::Duration::from_seconds(10.0);
+	planner_->rejectFrom = 1;
+	const auto first = sendGoal(90.0, 0.0);
+	const auto second = sendGoal(50.0, 40.0);
+	ASSERT_TRUE(spinUntil([&]() { return second->result.has_value(); }, 5s));
+	EXPECT_EQ(second->result->code, rclcpp_action::ResultCode::ABORTED);
+	EXPECT_EQ(second->result->result->state.reason, "planning_error");
+	ASSERT_TRUE(spinUntil([&]() { return first->result.has_value(); }, 5s));
+	EXPECT_EQ(first->result->result->state.reason, "replaced");
+	EXPECT_EQ(planner_->received.size(), 1u);
+	EXPECT_TRUE(spinUntil([&]() { return planner_->canceled == 1; }, 5s));
+}
+
 TEST_F(RoutePlannerNodeTest, NewGoalReplacesTheCurrentOne)
 {
 	planner_->delay = rclcpp::Duration::from_seconds(2.0);
@@ -565,6 +587,15 @@ TEST_F(RoutePlannerRoadAlignmentTest, RouteInTheAlignedFrame)
 	{
 		EXPECT_NEAR(wp.target.position.y, -1.0, 1e-6);
 	}
+
+	// Goals are transformed into the aligned frame: a goal in "map" where the
+	// road 1-3 (toward +Y) is seen at y = 30 ends there, in its lane.
+	const auto onRoad = sendGoal(52.0, 30.0 + alignment().y);
+	ASSERT_TRUE(spinUntil([&]() { return onRoad->result.has_value(); }, 10s));
+	ASSERT_EQ(planner_->received.size(), 2u);
+	const auto& last = planner_->received.back().waypoints.back();
+	EXPECT_NEAR(last.target.position.x, 51.0, 1e-6);
+	EXPECT_NEAR(last.target.position.y, 30.0, 0.02);
 }
 
 TEST_F(RoutePlannerRoadAlignmentTest, FarFromItsLane)

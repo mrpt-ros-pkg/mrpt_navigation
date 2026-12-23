@@ -145,6 +145,12 @@ class RouteGraph
 	/** Builds the adjacency lists and the segments of the largest connected part. */
 	void build();
 
+	/** The edge of a segment along `dir` (the other one, if it is one-way). */
+	std::size_t edgeAlong(const Segment& s, const mrpt::math::TPoint2D& dir) const;
+
+	/** An edge from node `from` to node `to`, if any. */
+	std::optional<std::size_t> edgeBetween(std::size_t from, std::size_t to) const;
+
 	/** Index in segments_ of the segment closest to `p` (with a heading, the one
 	 *  most aligned with it among those up to `window` meters farther), and the
 	 *  closest point on it. There must be segments. */
