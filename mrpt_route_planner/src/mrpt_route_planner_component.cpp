@@ -24,6 +24,9 @@ namespace mrpt_route_planner
 {
 namespace
 {
+// Road center points up to this newer than the latest TF use the latest one [s]:
+constexpr double MAX_TF_DELAY = 0.2;
+
 geometry_msgs::msg::Quaternion quaternionFromYaw(double yaw)
 {
 	geometry_msgs::msg::Quaternion q;
@@ -35,6 +38,26 @@ geometry_msgs::msg::Quaternion quaternionFromYaw(double yaw)
 double yawFromQuaternion(const geometry_msgs::msg::Quaternion& q)
 {
 	return std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+}
+
+void requirePositive(const char* name, double value)
+{
+	if (!(value > 0))
+	{
+		throw std::invalid_argument(
+			std::string("mrpt_route_planner: parameter '") + name + "' must be positive (it is " +
+			std::to_string(value) + ")");
+	}
+}
+
+void requireNonNegative(const char* name, double value)
+{
+	if (!(value >= 0))
+	{
+		throw std::invalid_argument(
+			std::string("mrpt_route_planner: parameter '") + name + "' must be >= 0 (it is " +
+			std::to_string(value) + ")");
+	}
 }
 
 }  // namespace
@@ -51,6 +74,11 @@ RoutePlannerNode::RoutePlannerNode(const rclcpp::NodeOptions& options)
 	frame_id_enu_ = declare_parameter<std::string>("frame_id_enu", frame_id_enu_);
 	default_lane_offset_ = declare_parameter<double>("default_lane_offset", default_lane_offset_);
 	uturn_penalty_ = declare_parameter<double>("uturn_penalty", uturn_penalty_);
+	start_snap_window_ = declare_parameter<double>("start_snap_window", start_snap_window_);
+	max_distance_to_roads_ =
+		declare_parameter<double>("max_distance_to_roads", max_distance_to_roads_);
+	lane_smoothing_length_ =
+		declare_parameter<double>("lane_smoothing_length", lane_smoothing_length_);
 	waypoint_spacing_ = declare_parameter<double>("waypoint_spacing", waypoint_spacing_);
 	mid_waypoints_allowed_distance_ = declare_parameter<double>(
 		"mid_waypoints_allowed_distance", mid_waypoints_allowed_distance_);
@@ -58,6 +86,8 @@ RoutePlannerNode::RoutePlannerNode(const rclcpp::NodeOptions& options)
 		"final_waypoint_allowed_distance", final_waypoint_allowed_distance_);
 	start_lookahead_time_ =
 		declare_parameter<double>("start_lookahead_time", start_lookahead_time_);
+	wait_if_blocked_ = declare_parameter<bool>("wait_if_blocked", wait_if_blocked_);
+	robot_pose_max_age_ = declare_parameter<double>("robot_pose_max_age", robot_pose_max_age_);
 	topic_road_center_sub_ =
 		declare_parameter<std::string>("topic_road_center_sub", topic_road_center_sub_);
 	frame_id_road_aligned_ =
@@ -70,33 +100,50 @@ RoutePlannerNode::RoutePlannerNode(const rclcpp::NodeOptions& options)
 		declare_parameter<double>("road_alignment_sigma", alignment_params_.sigma);
 	alignment_params_.timeConstant =
 		declare_parameter<double>("road_alignment_time_constant", alignment_params_.timeConstant);
+	road_alignment_max_rate_ =
+		declare_parameter<double>("road_alignment_max_rate", road_alignment_max_rate_);
 
 	if (graph_file_.empty())
 	{
 		RCLCPP_FATAL(get_logger(), "Parameter 'graph_file' is required");
 		throw std::runtime_error("mrpt_route_planner: missing 'graph_file'");
 	}
-	if (waypoint_spacing_ <= 0)
-	{
-		throw std::runtime_error("mrpt_route_planner: 'waypoint_spacing' must be positive");
-	}
+	requireNonNegative("uturn_penalty", uturn_penalty_);
+	requireNonNegative("start_snap_window", start_snap_window_);
+	requirePositive("max_distance_to_roads", max_distance_to_roads_);
+	requireNonNegative("lane_smoothing_length", lane_smoothing_length_);
+	requirePositive("waypoint_spacing", waypoint_spacing_);
+	requirePositive("mid_waypoints_allowed_distance", mid_waypoints_allowed_distance_);
+	requirePositive("final_waypoint_allowed_distance", final_waypoint_allowed_distance_);
+	requireNonNegative("start_lookahead_time", start_lookahead_time_);
+	requireNonNegative("robot_pose_max_age", robot_pose_max_age_);
+	requirePositive("road_center_sigma", alignment_params_.observationSigma);
+	requirePositive("road_center_max_offset", road_center_max_offset_);
+	requirePositive("road_alignment_sigma", alignment_params_.sigma);
+	requirePositive("road_alignment_time_constant", alignment_params_.timeConstant);
+	requireNonNegative("road_alignment_max_rate", road_alignment_max_rate_);
+
 	try
 	{
 		graph_text_ = RouteGraph::ReadFile(graph_file_);
 		geodetic_graph_ = RouteGraph::FrameOfGeoJSON(graph_text_) == GEODETIC_FRAME;
 		// (geodetic graphs are only checked here: they are placed once there is a datum)
 		const auto g = RouteGraph::FromGeoJSON(
-			graph_text_, default_lane_offset_, mrpt::topography::TGeodeticCoords());
+			graph_text_, default_lane_offset_, mrpt::topography::TGeodeticCoords(), frame_id_map_);
 		RCLCPP_INFO(
 			get_logger(), "Loaded route graph '%s': %zu nodes, %zu edges", graph_file_.c_str(),
 			g.nodes().size(), g.edges().size());
+		for (const auto& w : g.warnings())
+		{
+			RCLCPP_WARN(get_logger(), "%s", w.c_str());
+		}
 		if (geodetic_graph_)
 		{
 			graph_frame_ = frame_id_enu_;
 		}
 		else
 		{
-			graph_frame_ = g.frame().empty() ? frame_id_map_ : g.frame();
+			graph_frame_ = g.frame();
 			graph_ = std::make_shared<const RouteGraph>(g);
 		}
 	}
@@ -116,11 +163,9 @@ RoutePlannerNode::RoutePlannerNode(const rclcpp::NodeOptions& options)
 	const auto latched = rclcpp::QoS(1).transient_local().reliable();
 	pub_route_ = create_publisher<nav_msgs::msg::Path>("~/route", latched);
 	pub_roads_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/roads", latched);
-	if (graph_)
-	{
-		publishRoads(*graph_);
-	}
-	else
+	// (published once its pose in the route frame is known, and when it changes)
+	roads_timer_ = create_wall_timer(1s, [this]() { updateRoads(); });
+	if (!graph_)
 	{
 		RCLCPP_INFO(
 			get_logger(), "Geodetic route graph: waiting for a geo-reference on '%s'",
@@ -143,9 +188,11 @@ RoutePlannerNode::RoutePlannerNode(const rclcpp::NodeOptions& options)
 	{
 		alignment_ = RoadAlignment(alignment_params_);
 		tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(*this);
-		alignment_timer_ = create_timer(50ms, [this]() { publishAlignment(); });
+		// (on the ROS clock, as the stamps of the road center points)
+		alignment_timer_ = rclcpp::create_timer(
+			this, get_clock(), std::chrono::nanoseconds(50ms), [this]() { publishAlignment(); });
 		sub_road_center_ = create_subscription<geometry_msgs::msg::PointStamped>(
-			topic_road_center_sub_, 10,
+			topic_road_center_sub_, rclcpp::SensorDataQoS(),
 			[this](const geometry_msgs::msg::PointStamped::SharedPtr msg) { onRoadCenter(*msg); });
 		RCLCPP_INFO(
 			get_logger(), "Road alignment from '%s': routes sent in '%s'",
@@ -171,12 +218,14 @@ RoutePlannerNode::RoutePlannerNode(const rclcpp::NodeOptions& options)
 			// (if not sent yet, it is canceled once the planner accepts it)
 			if (plannerGoal)
 			{
-				planner_client_->async_cancel_goal(plannerGoal);
+				cancelPlannerGoal(plannerGoal);
 			}
 			return rclcpp_action::CancelResponse::ACCEPT;
 		},
 		[this](const std::shared_ptr<GoalHandleNavigateGoal> handle)
 		{ startRoute(handle->get_goal()->target, handle); });
+
+	updateRoads();
 }
 
 std::shared_ptr<const RouteGraph> RoutePlannerNode::graph() const
@@ -201,7 +250,7 @@ void RoutePlannerNode::onGeoreference(const mrpt_nav_interfaces::msg::Georeferen
 		}
 	}
 	const auto g = std::make_shared<const RouteGraph>(
-		RouteGraph::FromGeoJSON(graph_text_, default_lane_offset_, datum));
+		RouteGraph::FromGeoJSON(graph_text_, default_lane_offset_, datum, frame_id_map_));
 	{
 		std::lock_guard<std::mutex> lck(graph_mtx_);
 		graph_ = g;
@@ -210,13 +259,30 @@ void RoutePlannerNode::onGeoreference(const mrpt_nav_interfaces::msg::Georeferen
 	RCLCPP_INFO(
 		get_logger(), "Route graph placed in '%s' (datum: lat=%.9f lon=%.9f h=%.3f)",
 		graph_frame_.c_str(), msg.latitude, msg.longitude, msg.height);
-	publishRoads(*g);
+	updateRoads();
 }
 
-void RoutePlannerNode::publishRoads(const RouteGraph& graph)
+void RoutePlannerNode::updateRoads()
 {
+	const auto graph = this->graph();
+	std::string tfError;
+	const auto gp = graphPose(tfError);
+	if (!graph || !gp)
+	{
+		return;
+	}
+	if (graph == roads_graph_ && roads_pose_ &&
+		(TPoint2D(gp->x, gp->y) - TPoint2D(roads_pose_->x, roads_pose_->y)).norm() < 0.05 &&
+		std::abs(mrpt::math::wrapToPi(gp->phi - roads_pose_->phi)) < 1e-4)
+	{
+		return;
+	}
+	roads_graph_ = graph;
+	roads_pose_ = gp;
+
 	visualization_msgs::msg::Marker m;
-	m.header.frame_id = graph_frame_;
+	// In the frame of the routes, where the graph keeps its coordinates:
+	m.header.frame_id = routeFrame();
 	m.header.stamp = now();
 	m.ns = "roads";
 	m.id = 0;
@@ -224,7 +290,8 @@ void RoutePlannerNode::publishRoads(const RouteGraph& graph)
 	m.action = visualization_msgs::msg::Marker::ADD;
 	// Points relative to a local origin, as viewers draw them in single precision
 	// (e.g. UTM coordinates would lose decimeters):
-	const TPoint2D origin = graph.nodes().empty() ? TPoint2D(0, 0) : graph.nodes().front();
+	const TPoint2D origin =
+		graph->nodes().empty() ? TPoint2D(0, 0) : gp->composePoint(graph->nodes().front());
 	m.pose.position.x = origin.x;
 	m.pose.position.y = origin.y;
 	m.pose.orientation.w = 1.0;
@@ -233,13 +300,14 @@ void RoutePlannerNode::publishRoads(const RouteGraph& graph)
 	m.color.g = 0.85f;
 	m.color.b = 0.3f;
 	m.color.a = 0.8f;
-	for (const auto& [a, b] : graph.segments())
+	for (const auto& [a, b] : graph->segments())
 	{
 		for (const auto n : {a, b})
 		{
+			const auto pt = gp->composePoint(graph->nodes()[n]);
 			geometry_msgs::msg::Point p;
-			p.x = graph.nodes()[n].x - origin.x;
-			p.y = graph.nodes()[n].y - origin.y;
+			p.x = pt.x - origin.x;
+			p.y = pt.y - origin.y;
 			m.points.push_back(p);
 		}
 	}
@@ -269,7 +337,7 @@ std::optional<TPose2D> RoutePlannerNode::graphPose(std::string& error) const
 	}
 }
 
-std::optional<TPose2D> RoutePlannerNode::robotPose(double& speed) const
+std::optional<TPose2D> RoutePlannerNode::robotPose(double& speed, std::string& error) const
 {
 	speed = 0;
 	geometry_msgs::msg::TransformStamped tf;
@@ -279,10 +347,21 @@ std::optional<TPose2D> RoutePlannerNode::robotPose(double& speed) const
 	}
 	catch (const tf2::TransformException& e)
 	{
-		RCLCPP_ERROR(
-			get_logger(), "No robot pose ('%s' -> '%s'): %s", routeFrame().c_str(),
-			frame_id_robot_.c_str(), e.what());
+		error = "no robot pose ('" + routeFrame() + "' -> '" + frame_id_robot_ + "'): " + e.what();
 		return std::nullopt;
+	}
+	// (a zero stamp: only static transforms)
+	const rclcpp::Time stamp(tf.header.stamp, get_clock()->get_clock_type());
+	if (robot_pose_max_age_ > 0 && stamp.nanoseconds() != 0)
+	{
+		const double age = (now() - stamp).seconds();
+		if (age > robot_pose_max_age_)
+		{
+			error = "the robot pose ('" + routeFrame() + "' -> '" + frame_id_robot_ + "') is " +
+					std::to_string(age) +
+					" s old (robot_pose_max_age: " + std::to_string(robot_pose_max_age_) + ")";
+			return std::nullopt;
+		}
 	}
 	const auto& t = tf.transform.translation;
 	const TPose2D pose(t.x, t.y, yawFromQuaternion(tf.transform.rotation));
@@ -303,7 +382,41 @@ std::optional<TPose2D> RoutePlannerNode::robotPose(double& speed) const
 	return pose;
 }
 
+geometry_msgs::msg::TransformStamped RoutePlannerNode::lookupTransformAt(
+	const std::string& target, const std::string& source,
+	const builtin_interfaces::msg::Time& stamp) const
+{
+	try
+	{
+		return tf_buffer_->lookupTransform(target, source, tf2_ros::fromMsg(stamp));
+	}
+	catch (const tf2::ExtrapolationException&)
+	{
+		const auto latest = tf_buffer_->lookupTransform(target, source, tf2::TimePointZero);
+		const double ahead = (rclcpp::Time(stamp) - rclcpp::Time(latest.header.stamp)).seconds();
+		if (ahead >= 0 && ahead <= MAX_TF_DELAY)
+		{
+			return latest;
+		}
+		throw;
+	}
+}
+
 void RoutePlannerNode::onRoadCenter(const geometry_msgs::msg::PointStamped& msg)
+{
+	fuseRoadCenter(msg);
+
+	std::lock_guard<std::mutex> lck(alignment_mtx_);
+	const auto t = alignment_.offsetAt(now().seconds());
+	RCLCPP_INFO_THROTTLE(
+		get_logger(), *get_clock(), 30000,
+		"Road alignment: (%.2f, %.2f) m, sigma across the road %.2f m (points: %zu used, %zu "
+		"rejected, %zu without TF)",
+		t.x, t.y, alignment_.sigma(lastRoadNormal_), alignmentAccepted_, alignmentRejected_,
+		alignmentDropped_);
+}
+
+void RoutePlannerNode::fuseRoadCenter(const geometry_msgs::msg::PointStamped& msg)
 {
 	const auto g = graph();
 	std::string tfError;
@@ -317,15 +430,18 @@ void RoutePlannerNode::onRoadCenter(const geometry_msgs::msg::PointStamped& msg)
 	double heading = 0;
 	try
 	{
-		const auto stamp = tf2_ros::fromMsg(msg.header.stamp);
 		tf2::doTransform(
-			msg, c, tf_buffer_->lookupTransform(frame_id_map_, msg.header.frame_id, stamp));
-		const auto tf = tf_buffer_->lookupTransform(frame_id_map_, frame_id_robot_, stamp);
+			msg, c, lookupTransformAt(frame_id_map_, msg.header.frame_id, msg.header.stamp));
+		const auto tf = lookupTransformAt(frame_id_map_, frame_id_robot_, msg.header.stamp);
 		robot = TPoint2D(tf.transform.translation.x, tf.transform.translation.y);
 		heading = yawFromQuaternion(tf.transform.rotation);
 	}
 	catch (const tf2::TransformException& e)
 	{
+		{
+			std::lock_guard<std::mutex> lck(alignment_mtx_);
+			alignmentDropped_++;
+		}
 		RCLCPP_WARN_THROTTLE(
 			get_logger(), *get_clock(), 5000, "Road center point ignored: %s", e.what());
 		return;
@@ -356,18 +472,21 @@ void RoutePlannerNode::onRoadCenter(const geometry_msgs::msg::PointStamped& msg)
 	{
 		return;
 	}
-	// The robot must be on the road it sees:
+
+	// The road under the corrected point, in the direction of the robot:
 	const TPoint2D pt(c.point.x, c.point.y);
-	const TPoint2D left(-std::sin(heading), std::cos(heading));
-	if (std::abs((pt.x - robot.x) * left.x + (pt.y - robot.y) * left.y) > road_center_max_offset_)
+	const double time = rclcpp::Time(msg.header.stamp).seconds();
+	const auto t = alignment_.offsetAt(time);
+	const auto road = g->nearestRoad(gp->inverseComposePoint(pt - t), heading - gp->phi);
+	if (!road)
 	{
 		return;
 	}
-
-	// The road under the corrected point, in the direction of the robot:
-	const auto& t = alignment_.offset();
-	const auto road = g->nearestRoad(gp->inverseComposePoint(pt - t), heading - gp->phi);
-	if (!road)
+	// The robot must be on the road it sees, near its lane (the road center is
+	// lane_offset to its left):
+	const TPoint2D left(-std::sin(heading), std::cos(heading));
+	const double side = (pt.x - robot.x) * left.x + (pt.y - robot.y) * left.y;
+	if (std::abs(side - road->lane_offset) > road_center_max_offset_)
 	{
 		return;
 	}
@@ -379,7 +498,7 @@ void RoutePlannerNode::onRoadCenter(const geometry_msgs::msg::PointStamped& msg)
 		return;
 	}
 	const TPoint2D dir(std::cos(roadHeading), std::sin(roadHeading));
-	const double time = rclcpp::Time(msg.header.stamp).seconds();
+	lastRoadNormal_ = TPoint2D(-dir.y, dir.x);
 	if (alignment_.update(time, pt, gp->composePoint(road->pt), dir))
 	{
 		alignmentAccepted_++;
@@ -388,24 +507,36 @@ void RoutePlannerNode::onRoadCenter(const geometry_msgs::msg::PointStamped& msg)
 	{
 		alignmentRejected_++;
 	}
-	RCLCPP_INFO_THROTTLE(
-		get_logger(), *get_clock(), 10000,
-		"Road alignment: (%.2f, %.2f) m, sigma across the road %.2f m (%zu points, %zu rejected)",
-		t.x, t.y, alignment_.sigma(TPoint2D(-dir.y, dir.x)), alignmentAccepted_,
-		alignmentRejected_);
 }
 
 void RoutePlannerNode::publishAlignment()
 {
-	geometry_msgs::msg::TransformStamped tf;
-	tf.header.stamp = now();
-	tf.header.frame_id = frame_id_map_;
-	tf.child_frame_id = frame_id_road_aligned_;
+	const rclcpp::Time t = now();
+	TPoint2D target;
 	{
 		std::lock_guard<std::mutex> lck(alignment_mtx_);
-		tf.transform.translation.x = alignment_.offset().x;
-		tf.transform.translation.y = alignment_.offset().y;
+		target = alignment_.offsetAt(t.seconds());
 	}
+	// Rate limited, so the routes being driven do not jump:
+	const auto step = target - published_alignment_;
+	if (road_alignment_max_rate_ > 0 && last_alignment_publish_)
+	{
+		const double maxStep =
+			road_alignment_max_rate_ * std::max((t - *last_alignment_publish_).seconds(), 0.0);
+		published_alignment_ += step.norm() > maxStep ? step * (maxStep / step.norm()) : step;
+	}
+	else
+	{
+		published_alignment_ = target;
+	}
+	last_alignment_publish_ = t;
+
+	geometry_msgs::msg::TransformStamped tf;
+	tf.header.stamp = t;
+	tf.header.frame_id = frame_id_map_;
+	tf.child_frame_id = frame_id_road_aligned_;
+	tf.transform.translation.x = published_alignment_.x;
+	tf.transform.translation.y = published_alignment_.y;
 	tf.transform.rotation.w = 1.0;
 	tf_broadcaster_->sendTransform(tf);
 }
@@ -419,12 +550,12 @@ RoutePlannerNode::RoutePlan RoutePlannerNode::planRoute(
 	const auto robotInGraph = graphPose.inverseComposePoint(TPoint2D(robot.x, robot.y));
 	const auto route = graph.route(
 		TPose2D(robotInGraph.x, robotInGraph.y, robot.phi - graphPose.phi),
-		graphPose.inverseComposePoint(goal), uturn_penalty_);
+		graphPose.inverseComposePoint(goal), uturn_penalty_, start_snap_window_);
 	if (!route)
 	{
 		return out;
 	}
-	out.lane = laneAlong(*route);
+	out.lane = laneAlong(*route, 1.0, lane_smoothing_length_);
 	for (auto& p : out.lane)
 	{
 		p = graphPose.composePoint(p);
@@ -472,13 +603,33 @@ void RoutePlannerNode::finishGoal(
 	result->state.navigation_status = status;
 	result->state.reason = reason;
 	result->state.message = message;
-	if (handle->is_canceling())
+	// (the action server may have dropped the goal already, e.g. at shutdown:
+	// there is nobody to tell then)
+	try
 	{
-		handle->canceled(result);
+		if (handle->is_canceling())
+		{
+			handle->canceled(result);
+		}
+		else
+		{
+			handle->abort(result);
+		}
 	}
-	else
+	catch (const std::runtime_error&)
 	{
-		handle->abort(result);
+	}
+}
+
+void RoutePlannerNode::cancelPlannerGoal(const std::shared_ptr<PlannerGoalHandle>& goal)
+{
+	try
+	{
+		planner_client_->async_cancel_goal(goal);
+	}
+	catch (const std::exception&)
+	{
+		// (already finished, or shutting down: nothing to cancel)
 	}
 }
 
@@ -514,10 +665,11 @@ void RoutePlannerNode::startRoute(
 	const TPoint2D goalPt(goalInMap.pose.position.x, goalInMap.pose.position.y);
 
 	double speed = 0;
-	const auto robot = robotPose(speed);
+	std::string poseError;
+	const auto robot = robotPose(speed, poseError);
 	if (!robot)
 	{
-		fail("no_robot_pose", "the robot pose is not known");
+		fail("no_robot_pose", poseError);
 		return;
 	}
 	const auto g = graph();
@@ -535,6 +687,26 @@ void RoutePlannerNode::startRoute(
 		fail(
 			"planning_error", "no transform from the route graph frame '" + graph_frame_ +
 								  "' to '" + frame_id_map_ + "': " + tfError);
+		return;
+	}
+	updateRoads();
+	const double goalDistance = g->distanceTo(gp->inverseComposePoint(goalPt));
+	if (goalDistance > max_distance_to_roads_)
+	{
+		fail(
+			"invalid_goal", "the goal is " + std::to_string(goalDistance) +
+								" m away from the roads (max_distance_to_roads: " +
+								std::to_string(max_distance_to_roads_) + ")");
+		return;
+	}
+	const double robotDistance =
+		g->distanceTo(gp->inverseComposePoint(TPoint2D(robot->x, robot->y)));
+	if (robotDistance > max_distance_to_roads_)
+	{
+		fail(
+			"no_path", "the robot is " + std::to_string(robotDistance) +
+						   " m away from the roads (max_distance_to_roads: " +
+						   std::to_string(max_distance_to_roads_) + ")");
 		return;
 	}
 	const auto plan = planRoute(*g, *robot, speed, goalPt, *gp);
@@ -567,10 +739,12 @@ void RoutePlannerNode::startRoute(
 
 	// This route replaces the current one, if any:
 	std::shared_ptr<GoalHandleNavigateGoal> previous;
+	std::shared_ptr<PlannerGoalHandle> previousPlannerGoal;
 	uint64_t id = 0;
 	{
 		std::lock_guard<std::mutex> lck(mtx_);
 		previous = active_goal_;
+		previousPlannerGoal = planner_goal_;
 		active_goal_ = handle;
 		planner_goal_.reset();
 		id = ++route_id_;
@@ -583,7 +757,8 @@ void RoutePlannerNode::startRoute(
 	}
 
 	rclcpp_action::Client<NavigateWaypoints>::SendGoalOptions opts;
-	opts.goal_response_callback = [this, id](const PlannerGoalHandle::SharedPtr& plannerGoal)
+	opts.goal_response_callback =
+		[this, id, previousPlannerGoal](const PlannerGoalHandle::SharedPtr& plannerGoal)
 	{
 		std::shared_ptr<GoalHandleNavigateGoal> h;
 		{
@@ -598,6 +773,11 @@ void RoutePlannerNode::startRoute(
 		if (!plannerGoal)
 		{
 			RCLCPP_ERROR(get_logger(), "The planner rejected the route");
+			// The previous route, if any, is not replaced by this one: stop it.
+			if (previousPlannerGoal)
+			{
+				cancelPlannerGoal(previousPlannerGoal);
+			}
 			finishGoal(
 				h, NavigationFinalStatus::STATUS_ERROR, "planning_error",
 				"the planner rejected the route");
@@ -605,7 +785,7 @@ void RoutePlannerNode::startRoute(
 		}
 		if (h && h->is_canceling())
 		{
-			planner_client_->async_cancel_goal(plannerGoal);
+			cancelPlannerGoal(plannerGoal);
 		}
 	};
 	opts.feedback_callback = [this, id](
@@ -624,7 +804,14 @@ void RoutePlannerNode::startRoute(
 		{
 			auto fb = std::make_shared<NavigateGoal::Feedback>();
 			fb->state = feedback->state;
-			h->publish_feedback(fb);
+			try
+			{
+				h->publish_feedback(fb);
+			}
+			catch (const std::runtime_error&)
+			{
+				// (see finishGoal())
+			}
 		}
 	};
 	opts.result_callback = [this, id](const PlannerGoalHandle::WrappedResult& result)
@@ -632,6 +819,7 @@ void RoutePlannerNode::startRoute(
 
 	NavigateWaypoints::Goal plannerGoal;
 	plannerGoal.waypoints = plan.waypoints;
+	plannerGoal.wait_if_blocked = wait_if_blocked_;
 	planner_client_->async_send_goal(plannerGoal, opts);
 
 	const auto s = arcLengths(plan.lane);
@@ -671,21 +859,28 @@ void RoutePlannerNode::onPlannerResult(
 	{
 		return;
 	}
-	if (ok)
+	// (see finishGoal())
+	try
 	{
-		h->succeed(res);
-	}
-	else if (h->is_canceling())
-	{
-		h->canceled(res);
-	}
-	else
-	{
-		if (res->state.navigation_status == NavigationFinalStatus::STATUS_SUCCESS)
+		if (ok)
 		{
-			res->state.navigation_status = NavigationFinalStatus::STATUS_ERROR;
+			h->succeed(res);
 		}
-		h->abort(res);
+		else if (h->is_canceling())
+		{
+			h->canceled(res);
+		}
+		else
+		{
+			if (res->state.navigation_status == NavigationFinalStatus::STATUS_SUCCESS)
+			{
+				res->state.navigation_status = NavigationFinalStatus::STATUS_ERROR;
+			}
+			h->abort(res);
+		}
+	}
+	catch (const std::runtime_error&)
+	{
 	}
 }
 

@@ -39,12 +39,17 @@ class RoadAlignment
 
 	/** Fuses a road center point `c` seen at `time` [s], in the localization
 	 *  frame, on the road line through `q` with unit direction `dir` (graph
-	 *  coordinates). Returns false if it is rejected (too far). */
+	 *  coordinates). Returns false if it is rejected (too far). Points older
+	 *  than the newest one fused are taken as seen at its time. */
 	bool update(
 		double time, const mrpt::math::TPoint2D& c, const mrpt::math::TPoint2D& q,
 		const mrpt::math::TPoint2D& dir);
 
+	/** The offset at the last update. */
 	const mrpt::math::TPoint2D& offset() const { return t_; }
+
+	/** The offset predicted at `time` [s] (the last one, if not newer). */
+	mrpt::math::TPoint2D offsetAt(double time) const;
 
 	/** Standard deviation of the offset along a unit direction [m]. */
 	double sigma(const mrpt::math::TPoint2D& dir) const;

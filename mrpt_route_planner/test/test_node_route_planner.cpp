@@ -10,6 +10,7 @@
 // (action and topic) become waypoint sequences along the right lane, and the
 // planner result, a replacing goal or a cancel request end the action goal.
 // Geodetic graphs are placed with a geo-reference and the enu frame from TF.
+// Road center points move the road aligned frame.
 
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -69,7 +70,8 @@ const std::string GEOREF_TOPIC = "/test_route_planner_georef";
 const std::string ROAD_CENTER_TOPIC = "/test_route_planner_road_center";
 
 /** NavigateWaypoints server which records the sequences, and after `delay`
- *  sends one feedback and succeeds (or ends canceled, if asked to). */
+ *  sends one feedback and succeeds (or ends canceled, if asked to). With
+ *  `reject`, it rejects new goals. */
 class FakePlanner
 {
    public:
@@ -79,8 +81,11 @@ class FakePlanner
 	{
 		server_ = rclcpp_action::create_server<NavigateWaypoints>(
 			node_, PLANNER_ACTION,
-			[](const rclcpp_action::GoalUUID&, std::shared_ptr<const NavigateWaypoints::Goal>)
-			{ return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE; },
+			[this](const rclcpp_action::GoalUUID&, std::shared_ptr<const NavigateWaypoints::Goal>)
+			{
+				return reject ? rclcpp_action::GoalResponse::REJECT
+							  : rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+			},
 			[](const std::shared_ptr<Handle>) { return rclcpp_action::CancelResponse::ACCEPT; },
 			[this](const std::shared_ptr<Handle> h)
 			{
@@ -92,6 +97,8 @@ class FakePlanner
 
 	std::vector<mrpt_msgs::msg::WaypointSequence> received;
 	rclcpp::Duration delay = rclcpp::Duration::from_seconds(0.2);
+	bool reject = false;
+	int canceled = 0;
 
    private:
 	void process()
@@ -108,6 +115,7 @@ class FakePlanner
 			{
 				res->state.navigation_status = NavigationFinalStatus::STATUS_CANCELLED;
 				h->canceled(res);
+				canceled++;
 				continue;
 			}
 			if (node_->now() - t < delay)
@@ -280,8 +288,9 @@ TEST_F(RoutePlannerNodeTest, ActionGoalAlongTheRightLane)
 		EXPECT_NEAR(wp.target.position.y, -1.0, 1e-6);
 		EXPECT_TRUE(wp.ignore_heading);
 	}
+	// The goal projected onto the lane:
 	const auto& last = seq.waypoints.back();
-	EXPECT_NEAR(last.target.position.x, 90.0, 1.0);
+	EXPECT_NEAR(last.target.position.x, 90.0, 1e-6);
 	EXPECT_FALSE(last.allow_skip);
 	EXPECT_DOUBLE_EQ(last.speed_ratio, 0.0);
 	EXPECT_TRUE(seq.waypoints.front().allow_skip);
@@ -301,7 +310,7 @@ TEST_F(RoutePlannerNodeTest, TopicGoalAlongTheRoads)
 	const auto& last = planner_->received.front().waypoints.back();
 	// Turning left at the junction, then in the right lane driving toward +Y:
 	EXPECT_NEAR(last.target.position.x, 51.0, 1e-6);
-	EXPECT_NEAR(last.target.position.y, 40.0, 1.0);
+	EXPECT_NEAR(last.target.position.y, 40.0, 1e-6);
 }
 
 TEST_F(RoutePlannerNodeTest, UnknownGoalFrame)
@@ -311,6 +320,55 @@ TEST_F(RoutePlannerNodeTest, UnknownGoalFrame)
 	EXPECT_EQ(out->result->code, rclcpp_action::ResultCode::ABORTED);
 	EXPECT_EQ(out->result->result->state.reason, "invalid_goal");
 	EXPECT_TRUE(planner_->received.empty());
+}
+
+TEST_F(RoutePlannerNodeTest, FarFromTheRoads)
+{
+	// The goal 40 m away from the roads (max_distance_to_roads: 30 m):
+	const auto goal = sendGoal(90.0, 40.0);
+	ASSERT_TRUE(spinUntil([&]() { return goal->result.has_value(); }, 5s));
+	EXPECT_EQ(goal->result->code, rclcpp_action::ResultCode::ABORTED);
+	EXPECT_EQ(goal->result->result->state.reason, "invalid_goal");
+
+	// The robot 40 m away:
+	tf_->sendTransform(transform(helper_, "map", "base_link", 10.0, 40.0, 0.0));
+	spinFor(500ms);
+	const auto robot = sendGoal(90.0, 0.0);
+	ASSERT_TRUE(spinUntil([&]() { return robot->result.has_value(); }, 5s));
+	EXPECT_EQ(robot->result->code, rclcpp_action::ResultCode::ABORTED);
+	EXPECT_EQ(robot->result->result->state.reason, "no_path");
+	EXPECT_TRUE(planner_->received.empty());
+}
+
+TEST_F(RoutePlannerNodeTest, InvalidParameters)
+{
+	for (const auto& [name, value] : std::vector<std::pair<std::string, double>>{
+			 {"uturn_penalty", -1.0},
+			 {"road_alignment_time_constant", 0.0},
+			 {"road_center_sigma", 0.0},
+			 {"max_distance_to_roads", -5.0}})
+	{
+		rclcpp::NodeOptions opts;
+		opts.parameter_overrides({{"graph_file", graphFile_}, {name, value}});
+		EXPECT_THROW(mrpt_route_planner::RoutePlannerNode{opts}, std::invalid_argument) << name;
+	}
+}
+
+TEST_F(RoutePlannerNodeTest, RejectedRouteStopsThePreviousOne)
+{
+	planner_->delay = rclcpp::Duration::from_seconds(5.0);
+	const auto first = sendGoal(90.0, 0.0);
+	ASSERT_TRUE(spinUntil([&]() { return planner_->received.size() == 1; }, 5s));
+	spinFor(200ms);
+	// The planner rejects the next route: the first one must not keep driving.
+	planner_->reject = true;
+	const auto second = sendGoal(50.0, 40.0);
+	ASSERT_TRUE(spinUntil([&]() { return second->result.has_value(); }, 5s));
+	EXPECT_EQ(second->result->code, rclcpp_action::ResultCode::ABORTED);
+	EXPECT_EQ(second->result->result->state.reason, "planning_error");
+	ASSERT_TRUE(spinUntil([&]() { return planner_->canceled == 1; }, 5s));
+	ASSERT_TRUE(first->result.has_value());
+	EXPECT_EQ(first->result->result->state.reason, "replaced");
 }
 
 TEST_F(RoutePlannerNodeTest, NewGoalReplacesTheCurrentOne)
@@ -372,7 +430,7 @@ class RoutePlannerGeodeticTest : public RoutePlannerNodeTest
 };
 }  // namespace
 
-TEST_F(RoutePlannerGeodeticTest, WaitsForTheGeoreference)
+TEST_F(RoutePlannerGeodeticTest, NoGeoreferenceYet)
 {
 	const auto out = sendGoal(5.0, 90.0);
 	ASSERT_TRUE(spinUntil([&]() { return out->result.has_value(); }, 5s));
@@ -398,7 +456,7 @@ TEST_F(RoutePlannerGeodeticTest, RouteInMapFrame)
 		EXPECT_NEAR(wp.target.position.x, 6.0, 0.01);
 		EXPECT_GT(wp.target.position.y, 7.0);
 	}
-	EXPECT_NEAR(seq.waypoints.back().target.position.y, 90.0, 1.0);
+	EXPECT_NEAR(seq.waypoints.back().target.position.y, 90.0, 0.01);
 }
 
 namespace
@@ -408,53 +466,93 @@ class RoutePlannerRoadAlignmentTest : public RoutePlannerNodeTest
    protected:
 	std::vector<rclcpp::Parameter> extraParameters() const override
 	{
-		return {{"topic_road_center_sub", ROAD_CENTER_TOPIC}};
+		return {{"topic_road_center_sub", ROAD_CENTER_TOPIC}, {"road_alignment_max_rate", 0.0}};
 	}
+
+	void SetUp() override
+	{
+		RoutePlannerNodeTest::SetUp();
+		buffer_ = std::make_unique<tf2_ros::Buffer>(helper_->get_clock());
+		listener_ = std::make_unique<tf2_ros::TransformListener>(*buffer_, helper_, false);
+		pub_ = helper_->create_publisher<geometry_msgs::msg::PointStamped>(ROAD_CENTER_TOPIC, 10);
+		ASSERT_TRUE(spinUntil([&]() { return pub_->get_subscription_count() > 0; }, 5s));
+	}
+
+	void TearDown() override
+	{
+		listener_.reset();
+		buffer_.reset();
+		RoutePlannerNodeTest::TearDown();
+	}
+
+	std::optional<geometry_msgs::msg::Vector3> lookup(const std::string& child)
+	{
+		try
+		{
+			return buffer_->lookupTransform("map", child, tf2::TimePointZero).transform.translation;
+		}
+		catch (const tf2::TransformException&)
+		{
+			return std::nullopt;
+		}
+	}
+
+	geometry_msgs::msg::Vector3 alignment()
+	{
+		return lookup("road_aligned").value_or(geometry_msgs::msg::Vector3());
+	}
+
+	/** Drives along the road (y = 0) from x = 10, one meter per road center
+	 *  point, seen `side` meters to the left, until the alignment moves.
+	 *  Returns the index of that point (-1: none). */
+	int driveSeeingTheCenter(double side)
+	{
+		for (int i = 0; i < 8; i++)
+		{
+			const double x = 10.0 + i;
+			tf_->sendTransform(transform(helper_, "map", "base_link", x, 0.0, 0.0));
+			// (the robot there before the point is seen)
+			const auto there = [&]()
+			{
+				const auto t = lookup("base_link");
+				return t && t->x == x;
+			};
+			if (!spinUntil(there, 2s))
+			{
+				return -1;
+			}
+			spinFor(200ms);
+			geometry_msgs::msg::PointStamped center;
+			center.header.frame_id = "base_link";
+			center.header.stamp = helper_->now();
+			center.point.y = side;
+			pub_->publish(center);
+			if (spinUntil([&]() { return std::abs(alignment().y) > 0.5; }, 500ms))
+			{
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	std::unique_ptr<tf2_ros::Buffer> buffer_;
+	std::unique_ptr<tf2_ros::TransformListener> listener_;
+	rclcpp::Publisher<geometry_msgs::msg::PointStamped>::SharedPtr pub_;
 };
+
+// Kalman gain of the first road center point (default sigmas: 3 m, 0.5 m):
+constexpr double FIRST_GAIN = 9.0 / (9.0 + 0.25);
 }  // namespace
 
 TEST_F(RoutePlannerRoadAlignmentTest, RouteInTheAlignedFrame)
 {
 	// The robot is localized on the road line (y = 0), but sees the road center
-	// 2 m to its left: it is 2 m to the right of the localization.
-	auto pub = helper_->create_publisher<geometry_msgs::msg::PointStamped>(ROAD_CENTER_TOPIC, 10);
-	ASSERT_TRUE(spinUntil([&]() { return pub->get_subscription_count() > 0; }, 5s));
-	tf2_ros::Buffer buffer(helper_->get_clock());
-	tf2_ros::TransformListener listener(buffer, helper_, false);
-	const auto alignment = [&]()
-	{
-		try
-		{
-			return buffer.lookupTransform("map", "road_aligned", tf2::TimePointZero)
-				.transform.translation;
-		}
-		catch (const tf2::TransformException&)
-		{
-			return geometry_msgs::msg::Vector3();
-		}
-	};
-
-	// Points are only used after driving straight for a few meters:
-	geometry_msgs::msg::Vector3 offset;
-	int used = -1;
-	for (int i = 0; i < 8 && used < 0; i++)
-	{
-		tf_->sendTransform(transform(helper_, "map", "base_link", 10.0 + i, 0.0, 0.0));
-		spinFor(200ms);
-		geometry_msgs::msg::PointStamped center;
-		center.header.frame_id = "base_link";
-		center.header.stamp = helper_->now();
-		center.point.y = 2.0;
-		pub->publish(center);
-		if (spinUntil([&]() { return alignment().y > 1.0; }, 500ms))
-		{
-			used = i;
-		}
-	}
-	EXPECT_EQ(used, 3);
-	offset = alignment();
+	// 2 m to its left: it is 2 m to the right of the localization. Points are
+	// only used after driving straight for a few meters:
+	EXPECT_EQ(driveSeeingTheCenter(2.0), 3);
+	const auto offset = alignment();
 	EXPECT_NEAR(offset.x, 0.0, 1e-6);
-	EXPECT_NEAR(offset.y, 2.0, 0.1);
+	EXPECT_NEAR(offset.y, 2.0 * FIRST_GAIN, 0.05);
 
 	// The route is sent in the aligned frame, along the lane of the graph:
 	const auto out = sendGoal(90.0, 2.0);
@@ -467,4 +565,12 @@ TEST_F(RoutePlannerRoadAlignmentTest, RouteInTheAlignedFrame)
 	{
 		EXPECT_NEAR(wp.target.position.y, -1.0, 1e-6);
 	}
+}
+
+TEST_F(RoutePlannerRoadAlignmentTest, FarFromItsLane)
+{
+	// The road center 3.5 m to the left: 2.5 m off its lane (1 m to the right of
+	// the center), within road_center_max_offset (3 m), so it is used.
+	EXPECT_EQ(driveSeeingTheCenter(3.5), 3);
+	EXPECT_NEAR(alignment().y, 3.5 * FIRST_GAIN, 0.05);
 }

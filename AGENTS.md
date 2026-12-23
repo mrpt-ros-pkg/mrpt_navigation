@@ -61,12 +61,15 @@ list and responsibilities:
   It publishes `~/navigation_status` and `~/navigation_markers` (see its
   README); topic goals received while the PTGs are being built are queued.
 - **mrpt_route_planner**: routes along the roads of a route graph (nav2_route
-  GeoJSON: directed edges, `lane_offset` metadata; nodes in any TF frame, or
-  WGS84 lon/lat placed with a `GeoreferencingMetadata` datum), with A* (U-turn
-  penalty), sent as lane waypoints to the planner's `NavigateWaypoints`; serves
-  `~/navigate_goal` (`NavigateGoal`) and a goal topic. `RouteGraph` is
-  ROS-independent. Optional road alignment (`RoadAlignment`, Kalman filter)
-  from road center points: TF `frame_id_map` -> `road_aligned`, where routes go.
+  GeoJSON: directed edges, `lane_offset` metadata, edge ids and other fields
+  ignored; nodes in any TF frame, or WGS84 lon/lat placed with a
+  `GeoreferencingMetadata` datum), with A* (U-turn penalty), sent as lane
+  waypoints to the planner's `NavigateWaypoints`; serves `~/navigate_goal`
+  (`NavigateGoal`) and a goal topic (remap the planner's `/goal_pose`). Goals
+  failing before reaching the planner do not replace the current route.
+  `RouteGraph` is ROS-independent. Optional road alignment (`RoadAlignment`,
+  Kalman filter) from road center points: TF `frame_id_map` -> `road_aligned`
+  (predicted, rate limited), where routes and `~/roads` go.
 - **mrpt_trajectory_follower**: node that accurately follows a reference
   pose+speed path (pure pursuit) with predictive safety, a last-resort
   collision guard on every command, run-time speed limit, and optional

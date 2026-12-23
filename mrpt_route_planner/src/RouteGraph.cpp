@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -33,6 +34,18 @@ constexpr std::size_t NONE = std::numeric_limits<std::size_t>::max();
 double dot(const TPoint2D& a, const TPoint2D& b) { return a.x * b.x + a.y * b.y; }
 
 double dist(const TPoint2D& a, const TPoint2D& b) { return (a - b).norm(); }
+
+/** An integer property (e.g. an id), throwing if it is missing or not an integer. */
+int64_t integerProperty(const nlohmann::json& props, const char* key)
+{
+	const auto& v = props.at(key);
+	if (!v.is_number_integer())
+	{
+		throw std::runtime_error(
+			std::string("Route graph: '") + key + "' must be an integer, not " + v.dump());
+	}
+	return v.get<int64_t>();
+}
 
 /** Union-find root, with path halving. */
 std::size_t findRoot(std::vector<std::size_t>& parent, std::size_t i)
@@ -75,7 +88,7 @@ std::string RouteGraph::FrameOfGeoJSON(const std::string& text)
 
 RouteGraph RouteGraph::FromGeoJSON(
 	const std::string& text, double defaultLaneOffset,
-	const std::optional<mrpt::topography::TGeodeticCoords>& datum)
+	const std::optional<mrpt::topography::TGeodeticCoords>& datum, const std::string& defaultFrame)
 {
 	const auto j = nlohmann::json::parse(text);
 	if (!j.contains("features") || !j["features"].is_array())
@@ -86,16 +99,6 @@ RouteGraph RouteGraph::FromGeoJSON(
 
 	RouteGraph g;
 	std::map<int64_t, std::size_t> nodeIndex;
-	std::set<int64_t> ids;
-	const auto featureId = [&ids](const nlohmann::json& props)
-	{
-		const auto id = props.at("id").get<int64_t>();
-		if (!ids.insert(id).second)
-		{
-			throw std::runtime_error("Route graph: duplicated id " + std::to_string(id));
-		}
-		return id;
-	};
 
 	// Nodes first, as edges refer to them:
 	std::vector<std::optional<double>> heights;	 // for geodetic nodes
@@ -106,22 +109,23 @@ RouteGraph RouteGraph::FromGeoJSON(
 			continue;
 		}
 		const auto& props = f.at("properties");
-		const auto id = featureId(props);
+		const auto id = integerProperty(props, "id");
+		if (!nodeIndex.emplace(id, g.nodes_.size()).second)
+		{
+			throw std::runtime_error("Route graph: repeated node id " + std::to_string(id));
+		}
+		const auto frame =
+			props.contains("frame") ? props["frame"].get<std::string>() : defaultFrame;
+		if (!g.nodes_.empty() && frame != g.frame_)
+		{
+			throw std::runtime_error(
+				"Route graph: nodes in different frames ('" + g.frame_ + "', '" + frame + "')");
+		}
+		g.frame_ = frame;
 		const auto& c = f["geometry"].at("coordinates");
-		nodeIndex[id] = g.nodes_.size();
 		g.nodes_.emplace_back(c.at(0).get<double>(), c.at(1).get<double>());
 		heights.push_back(
 			c.size() > 2 ? std::optional<double>(c.at(2).get<double>()) : std::nullopt);
-		if (props.contains("frame"))
-		{
-			const auto frame = props["frame"].get<std::string>();
-			if (!g.frame_.empty() && frame != g.frame_)
-			{
-				throw std::runtime_error(
-					"Route graph: nodes in different frames ('" + g.frame_ + "', '" + frame + "')");
-			}
-			g.frame_ = frame;
-		}
 	}
 
 	if (g.geodetic())
@@ -141,7 +145,10 @@ RouteGraph RouteGraph::FromGeoJSON(
 		}
 	}
 
-	// Edges (other features with the ids of their nodes):
+	// Edges (other features with the ids of their nodes). Their own ids are not
+	// used, and some graphs repeat them:
+	std::set<int64_t> edgeIds;
+	std::set<int64_t> repeatedEdgeIds;
 	for (const auto& f : features)
 	{
 		const auto& props = f.value("properties", nlohmann::json::object());
@@ -149,10 +156,14 @@ RouteGraph RouteGraph::FromGeoJSON(
 		{
 			continue;
 		}
-		const auto id = featureId(props);
+		const auto id = integerProperty(props, "id");
+		if (!edgeIds.insert(id).second)
+		{
+			repeatedEdgeIds.insert(id);
+		}
 		const auto nodeOf = [&](const char* key)
 		{
-			const auto nodeId = props[key].get<int64_t>();
+			const auto nodeId = integerProperty(props, key);
 			const auto it = nodeIndex.find(nodeId);
 			if (it == nodeIndex.end())
 			{
@@ -176,6 +187,15 @@ RouteGraph RouteGraph::FromGeoJSON(
 			e.lane_offset = props["metadata"]["lane_offset"].get<double>();
 		}
 		g.edges_.push_back(e);
+	}
+	if (!repeatedEdgeIds.empty())
+	{
+		std::string ids;
+		for (const auto id : repeatedEdgeIds)
+		{
+			ids += (ids.empty() ? "" : ", ") + std::to_string(id);
+		}
+		g.warnings_.push_back("Route graph: repeated edge ids (not used): " + ids);
 	}
 
 	if (g.edges_.empty())
@@ -250,7 +270,7 @@ std::vector<std::pair<std::size_t, std::size_t>> RouteGraph::segments() const
 }
 
 std::pair<std::size_t, TPoint2D> RouteGraph::nearestSegment(
-	const TPoint2D& p, std::optional<double> heading) const
+	const TPoint2D& p, std::optional<double> heading, double window) const
 {
 	std::vector<double> d(mainSegments_.size());
 	std::vector<TPoint2D> q(mainSegments_.size());
@@ -266,16 +286,27 @@ std::pair<std::size_t, TPoint2D> RouteGraph::nearestSegment(
 	std::vector<double> score = d;
 	if (heading)
 	{
-		// Among the segments a few meters away, the one most aligned with the heading:
+		// Among the segments up to `window` farther than the closest one, the one
+		// most aligned with the heading (two-way roads in either direction,
+		// one-way ones in theirs):
 		const double minD = *std::min_element(d.begin(), d.end());
 		const TPoint2D h(std::cos(*heading), std::sin(*heading));
 		for (std::size_t i = 0; i < d.size(); i++)
 		{
 			const auto& s = segments_[mainSegments_[i]];
 			const auto ab = nodes_[s.b] - nodes_[s.a];
-			const double cosAngle = std::abs(dot(ab, h)) / std::max(ab.norm(), 1e-9);
-			score[i] = d[i] < minD + 3.0 ? d[i] + 5.0 * (1.0 - cosAngle)
-										 : std::numeric_limits<double>::infinity();
+			const double c = dot(ab, h) / std::max(ab.norm(), 1e-9);
+			double cosAngle = std::abs(c);
+			if (!s.edge_ba)
+			{
+				cosAngle = c;
+			}
+			else if (!s.edge_ab)
+			{
+				cosAngle = -c;
+			}
+			score[i] = d[i] <= minD + window ? d[i] + 5.0 * (1.0 - cosAngle)
+											 : std::numeric_limits<double>::infinity();
 		}
 	}
 	const auto best = static_cast<std::size_t>(
@@ -284,28 +315,44 @@ std::pair<std::size_t, TPoint2D> RouteGraph::nearestSegment(
 }
 
 std::optional<RouteGraph::RoadPoint> RouteGraph::nearestRoad(
-	const TPoint2D& p, double heading) const
+	const TPoint2D& p, double heading, double window) const
 {
 	if (mainSegments_.empty())
 	{
 		return std::nullopt;
 	}
-	const auto [k, q] = nearestSegment(p, heading);
+	const auto [k, q] = nearestSegment(p, heading, window);
 	const auto& s = segments_[k];
-	const auto ab = nodes_[s.b] - nodes_[s.a];
-	return RoadPoint{q, ab * (1.0 / std::max(ab.norm(), 1e-9))};
+	// Its edge along the heading, if any:
+	const TPoint2D h(std::cos(heading), std::sin(heading));
+	const bool alongAB = dot(nodes_[s.b] - nodes_[s.a], h) >= 0;
+	const auto e =
+		alongAB ? (s.edge_ab ? s.edge_ab : s.edge_ba) : (s.edge_ba ? s.edge_ba : s.edge_ab);
+	const auto& edge = edges_[*e];
+	const auto dir = nodes_[edge.to] - nodes_[edge.from];
+	return RoadPoint{q, dir * (1.0 / std::max(dir.norm(), 1e-9)), edge.lane_offset};
+}
+
+double RouteGraph::distanceTo(const TPoint2D& p) const
+{
+	if (mainSegments_.empty())
+	{
+		return std::numeric_limits<double>::infinity();
+	}
+	return dist(p, nearestSegment(p, std::nullopt, 0.0).second);
 }
 
 std::optional<Route> RouteGraph::route(
-	const mrpt::math::TPose2D& start, const TPoint2D& goal, double uturnPenalty) const
+	const mrpt::math::TPose2D& start, const TPoint2D& goal, double uturnPenalty,
+	double startSnapWindow) const
 {
 	if (mainSegments_.empty())
 	{
 		return std::nullopt;
 	}
 	// (not structured bindings: lambdas below capture them)
-	const auto startSnap = nearestSegment(TPoint2D(start.x, start.y), start.phi);
-	const auto goalSnap = nearestSegment(goal, std::nullopt);
+	const auto startSnap = nearestSegment(TPoint2D(start.x, start.y), start.phi, startSnapWindow);
+	const auto goalSnap = nearestSegment(goal, std::nullopt, 0.0);
 	const std::size_t ks = startSnap.first;
 	const TPoint2D ps = startSnap.second;
 	const std::size_t kg = goalSnap.first;
@@ -326,7 +373,7 @@ std::optional<Route> RouteGraph::route(
 		std::size_t to;
 		std::size_t prev;
 		double cost;
-		double laneOffset;
+		std::size_t edge;  //!< along which it moves
 	};
 	std::vector<Move> moves;
 	const auto findMoves = [&](std::size_t n, std::size_t prev)
@@ -344,9 +391,7 @@ std::optional<Route> RouteGraph::route(
 					continue;
 				}
 				const bool back = dot(nodes_[m] - ps, heading) < 0;
-				moves.push_back(
-					{m, other, dist(ps, nodes_[m]) + (back ? uturnPenalty : 0.0),
-					 edges_[*e].lane_offset});
+				moves.push_back({m, other, dist(ps, nodes_[m]) + (back ? uturnPenalty : 0.0), *e});
 			}
 			if (ks == kg)
 			{
@@ -356,8 +401,7 @@ std::optional<Route> RouteGraph::route(
 				if (e)
 				{
 					const bool back = dot(pg - ps, heading) < 0;
-					moves.push_back(
-						{G, S, dist(ps, pg) + (back ? uturnPenalty : 0.0), edges_[*e].lane_offset});
+					moves.push_back({G, S, dist(ps, pg) + (back ? uturnPenalty : 0.0), *e});
 				}
 			}
 			return;
@@ -365,8 +409,7 @@ std::optional<Route> RouteGraph::route(
 		for (const auto ei : outEdges_[n])
 		{
 			const auto& e = edges_[ei];
-			moves.push_back(
-				{e.to, n, e.length + (e.to == prev ? uturnPenalty : 0.0), e.lane_offset});
+			moves.push_back({e.to, n, e.length + (e.to == prev ? uturnPenalty : 0.0), ei});
 		}
 		// Onto the goal segment, from either end:
 		const std::tuple<std::size_t, std::size_t, std::optional<std::size_t>> ends[2] = {
@@ -376,8 +419,7 @@ std::optional<Route> RouteGraph::route(
 			if (n == end && e)
 			{
 				moves.push_back(
-					{G, n, dist(nodes_[n], pg) + (prev == other ? uturnPenalty : 0.0),
-					 edges_[*e].lane_offset});
+					{G, n, dist(nodes_[n], pg) + (prev == other ? uturnPenalty : 0.0), *e});
 			}
 		}
 	};
@@ -385,7 +427,7 @@ std::optional<Route> RouteGraph::route(
 	struct Parent
 	{
 		State state;
-		double laneOffset;
+		std::size_t edge;
 	};
 	std::map<State, double> best;
 	std::map<State, Parent> parent;
@@ -421,7 +463,7 @@ std::optional<Route> RouteGraph::route(
 			if (it == best.end() || g < it->second)
 			{
 				best[next] = g;
-				parent[next] = {state, m.laneOffset};
+				parent[next] = {state, m.edge};
 				open.emplace(g + dist(point(m.to), pg), ++tie, next);
 			}
 		}
@@ -438,17 +480,22 @@ std::optional<Route> RouteGraph::route(
 		if (it == parent.end())
 		{
 			// The start point takes the lane of the first edge:
-			out.push_back({point(state.first), out.empty() ? 0.0 : out.back().lane_offset});
+			RoutePoint p = out.back();
+			p.pt = point(state.first);
+			out.push_back(p);
 			break;
 		}
-		out.push_back({point(state.first), it->second.laneOffset});
+		const auto& e = edges_[it->second.edge];
+		const auto dir = nodes_[e.to] - nodes_[e.from];
+		out.push_back(
+			{point(state.first), e.lane_offset, dir * (1.0 / std::max(dir.norm(), 1e-9))});
 		state = it->second.state;
 	}
 	std::reverse(out.begin(), out.end());
 	return out;
 }
 
-std::vector<TPoint2D> laneAlong(const Route& route, double spacing, int smoothWindow)
+std::vector<TPoint2D> laneAlong(const Route& route, double spacing, double smoothingLength)
 {
 	std::vector<TPoint2D> pts;
 	std::vector<double> offs;
@@ -477,7 +524,9 @@ std::vector<TPoint2D> laneAlong(const Route& route, double spacing, int smoothWi
 	const std::size_t n = pts.size();
 	if (n < 2)
 	{
-		return pts;
+		// A single point (e.g. a goal at the start): in the lane of its edge.
+		const auto& d = route.back().dir;
+		return {pts[0] + TPoint2D(d.y, -d.x) * offs[0]};
 	}
 
 	// Shift each point along the normal to the right of the local direction:
@@ -491,21 +540,24 @@ std::vector<TPoint2D> laneAlong(const Route& route, double spacing, int smoothWi
 		shifted[i] = pts[i] + TPoint2D(t.y, -t.x) * offs[i];
 	}
 
-	// Moving average, repeating the end points beyond the ends:
-	const int w = std::min<int>(smoothWindow, static_cast<int>(n));
-	if (w <= 1)
+	// Moving average, on a symmetric window that shrinks toward the ends (so
+	// they are not pulled inward):
+	const int maxHalf = static_cast<int>(0.5 * smoothingLength / spacing);
+	if (maxHalf < 1)
 	{
 		return shifted;
 	}
+	const int last = static_cast<int>(n) - 1;
 	std::vector<TPoint2D> out(n);
-	for (int i = 0; i < static_cast<int>(n); i++)
+	for (int i = 0; i <= last; i++)
 	{
+		const int half = std::min({maxHalf, i, last - i});
 		TPoint2D sum(0, 0);
-		for (int k = i - w / 2; k < i - w / 2 + w; k++)
+		for (int k = i - half; k <= i + half; k++)
 		{
-			sum += shifted[std::clamp(k, 0, static_cast<int>(n) - 1)];
+			sum += shifted[k];
 		}
-		out[i] = sum * (1.0 / w);
+		out[i] = sum * (1.0 / (2 * half + 1));
 	}
 	return out;
 }

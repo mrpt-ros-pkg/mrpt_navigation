@@ -72,14 +72,20 @@ class RoutePlannerNode : public rclcpp::Node
 	std::string frame_id_enu_ = "enu";
 	double default_lane_offset_ = 0.0;
 	double uturn_penalty_ = 50.0;
+	double start_snap_window_ = 3.0;
+	double max_distance_to_roads_ = 30.0;
+	double lane_smoothing_length_ = 7.0;
 	double waypoint_spacing_ = 8.0;
 	double mid_waypoints_allowed_distance_ = 3.0;
 	double final_waypoint_allowed_distance_ = 1.5;
 	double start_lookahead_time_ = 3.0;
+	bool wait_if_blocked_ = false;
+	double robot_pose_max_age_ = 1.0;
 	std::string topic_road_center_sub_;
 	std::string frame_id_road_aligned_ = "road_aligned";
 	RoadAlignment::Parameters alignment_params_;
 	double road_center_max_offset_ = 3.0;
+	double road_alignment_max_rate_ = 0.5;
 
 	std::string graph_text_;
 	bool geodetic_graph_ = false;
@@ -95,6 +101,9 @@ class RoutePlannerNode : public rclcpp::Node
 
 	rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pub_route_;
 	rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr pub_roads_;
+	rclcpp::TimerBase::SharedPtr roads_timer_;
+	std::shared_ptr<const RouteGraph> roads_graph_;	 //!< the last one published, and
+	std::optional<mrpt::math::TPose2D> roads_pose_;	 //!< its pose then
 	rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr sub_goal_;
 	rclcpp::Subscription<mrpt_nav_interfaces::msg::GeoreferencingMetadata>::SharedPtr sub_georef_;
 	rclcpp_action::Server<NavigateGoal>::SharedPtr action_server_;
@@ -106,11 +115,15 @@ class RoutePlannerNode : public rclcpp::Node
 	std::optional<mrpt::math::TPoint2D> lastAlignmentPos_;	//!< robot, at the last observation
 	double lastAlignmentHeading_ = 0;
 	double straightTravel_ = 0;	 //!< driven forward and straight until then [m]
+	mrpt::math::TPoint2D lastRoadNormal_{0, 1};	 //!< across the last road used
 	std::size_t alignmentAccepted_ = 0;
 	std::size_t alignmentRejected_ = 0;
+	std::size_t alignmentDropped_ = 0;	//!< without TF
 	rclcpp::Subscription<geometry_msgs::msg::PointStamped>::SharedPtr sub_road_center_;
 	std::shared_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
 	rclcpp::TimerBase::SharedPtr alignment_timer_;
+	mrpt::math::TPoint2D published_alignment_{0, 0};  //!< (only used by its timer)
+	std::optional<rclcpp::Time> last_alignment_publish_;
 
 	// The route being driven (guarded by mtx_):
 	std::mutex mtx_;
@@ -129,16 +142,25 @@ class RoutePlannerNode : public rclcpp::Node
 		return roadAlignment() ? frame_id_road_aligned_ : frame_id_map_;
 	}
 
-	/** Fuses a point of the road center line into the road alignment. */
+	/** Fuses a point of the road center line into the road alignment, and
+	 *  logs its status now and then. */
 	void onRoadCenter(const geometry_msgs::msg::PointStamped& msg);
+	void fuseRoadCenter(const geometry_msgs::msg::PointStamped& msg);
 
-	/** Publishes the road alignment as the TF frame_id_map -> road aligned frame. */
+	/** Publishes the road alignment (predicted now, rate limited) as the TF
+	 *  frame_id_map -> road aligned frame. */
 	void publishAlignment();
+
+	/** TF at a stamp, or the latest one if the stamp is slightly newer. */
+	geometry_msgs::msg::TransformStamped lookupTransformAt(
+		const std::string& target, const std::string& source,
+		const builtin_interfaces::msg::Time& stamp) const;
 
 	/** Places geodetic graphs in ENU coordinates at the datum of a geo-reference. */
 	void onGeoreference(const mrpt_nav_interfaces::msg::GeoreferencingMetadata& msg);
 
-	void publishRoads(const RouteGraph& graph);
+	/** Publishes the graph in routeFrame(), if it or its pose changed. */
+	void updateRoads();
 
 	/** The pose of the graph frame in frame_id_map, as a planar transformation. */
 	std::optional<mrpt::math::TPose2D> graphPose(std::string& error) const;
@@ -149,13 +171,17 @@ class RoutePlannerNode : public rclcpp::Node
 		const geometry_msgs::msg::PoseStamped& goal,
 		const std::shared_ptr<GoalHandleNavigateGoal>& handle);
 
-	/** Robot pose in routeFrame(), and its speed from the recent poses. */
-	std::optional<mrpt::math::TPose2D> robotPose(double& speed) const;
+	/** Robot pose in routeFrame(), and its speed from the recent poses (empty,
+	 *  with the reason, if it is unknown or stale). */
+	std::optional<mrpt::math::TPose2D> robotPose(double& speed, std::string& error) const;
 
 	/** Finishes an action goal as failed or canceled (if it is not null). */
 	void finishGoal(
 		const std::shared_ptr<GoalHandleNavigateGoal>& handle, int8_t status,
 		const std::string& reason, const std::string& message);
+
+	/** Asks the planner to cancel a goal (if it is still known). */
+	void cancelPlannerGoal(const std::shared_ptr<PlannerGoalHandle>& goal);
 
 	void onPlannerResult(uint64_t routeId, const PlannerGoalHandle::WrappedResult& result);
 };

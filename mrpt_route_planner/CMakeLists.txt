@@ -107,9 +107,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_route_graph mrpt::mrpt_math mrpt::mrpt_topography
     nlohmann_json::nlohmann_json)
 
-  ament_add_gtest(test_node_route_planner
+  # (in its own ROS domain: it publishes TF and uses global names)
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_node_route_planner
     test/test_node_route_planner.cpp
-    TIMEOUT 120)
+    TIMEOUT 180)
   target_link_libraries(test_node_route_planner ${PROJECT_NAME}_component)
 endif()
 

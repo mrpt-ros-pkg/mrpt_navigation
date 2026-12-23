@@ -130,3 +130,41 @@ TEST(RoadAlignment, FollowsChangesButNotOutliers)
 	}
 	EXPECT_NEAR(a.offset().y, y * std::exp(-10.0 / 60.0), 1e-6);
 }
+
+TEST(RoadAlignment, PredictsTheOffset)
+{
+	std::mt19937 rng(6);
+	RoadAlignment a;
+	EXPECT_DOUBLE_EQ(a.offsetAt(100.0).y, 0.0);
+	double time = 0;
+	drive(a, time, TPoint2D(0, 0), TPoint2D(1, 0), 30, rng);
+	const TPoint2D t = a.offset();
+	const double last = time - 1.0;
+	// Not newer than the last update: the same.
+	EXPECT_DOUBLE_EQ(a.offsetAt(last).y, t.y);
+	EXPECT_DOUBLE_EQ(a.offsetAt(last - 10.0).y, t.y);
+	// Toward zero with the time constant, as the next update predicts it:
+	EXPECT_NEAR(a.offsetAt(last + 60.0).y, t.y * std::exp(-1.0), 1e-9);
+	RoadAlignment b = a;
+	const TPoint2D predicted = a.offsetAt(last + 30.0);
+	// (a point right on the predicted road line: no correction)
+	EXPECT_TRUE(
+		b.update(last + 30.0, TPoint2D(40, 0) + predicted, TPoint2D(40, 0), TPoint2D(1, 0)));
+	EXPECT_NEAR(b.offset().x, predicted.x, 1e-9);
+	EXPECT_NEAR(b.offset().y, predicted.y, 1e-9);
+}
+
+TEST(RoadAlignment, OutOfOrderStamps)
+{
+	std::mt19937 rng(7);
+	RoadAlignment a;
+	double time = 100.0;
+	drive(a, time, TPoint2D(0, 0), TPoint2D(1, 0), 30, rng);
+	const double last = time - 1.0;
+	const TPoint2D t = a.offset();
+	// An older point, on the current road line: fused with no prediction...
+	EXPECT_TRUE(a.update(last - 50.0, TPoint2D(10, 0) + t, TPoint2D(10, 0), TPoint2D(1, 0)));
+	EXPECT_NEAR(a.offset().y, t.y, 1e-9);
+	// ...and the time does not go back:
+	EXPECT_NEAR(a.offsetAt(last + 60.0).y, t.y * std::exp(-1.0), 1e-9);
+}

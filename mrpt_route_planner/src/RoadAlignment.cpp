@@ -25,19 +25,28 @@ double RoadAlignment::sigma(const TPoint2D& dir) const
 	return std::sqrt(dir.x * dir.x * pxx_ + 2 * dir.x * dir.y * pxy_ + dir.y * dir.y * pyy_);
 }
 
+TPoint2D RoadAlignment::offsetAt(double time) const
+{
+	if (!lastTime_)
+	{
+		return t_;
+	}
+	return t_ * std::exp(-std::max(time - *lastTime_, 0.0) / params_.timeConstant);
+}
+
 bool RoadAlignment::update(double time, const TPoint2D& c, const TPoint2D& q, const TPoint2D& dir)
 {
 	// Prediction: first order Gauss-Markov process
 	if (lastTime_)
 	{
 		const double f = std::exp(-std::max(time - *lastTime_, 0.0) / params_.timeConstant);
-		const double q = params_.sigma * params_.sigma * (1 - f * f);
+		const double noise = params_.sigma * params_.sigma * (1 - f * f);
 		t_ = t_ * f;
-		pxx_ = f * f * pxx_ + q;
+		pxx_ = f * f * pxx_ + noise;
 		pxy_ = f * f * pxy_;
-		pyy_ = f * f * pyy_ + q;
+		pyy_ = f * f * pyy_ + noise;
 	}
-	lastTime_ = time;
+	lastTime_ = lastTime_ ? std::max(*lastTime_, time) : time;
 
 	// Observation: the distance of the corrected point to the road line is zero.
 	const TPoint2D n(-dir.y, dir.x);

@@ -119,11 +119,54 @@ TEST(RouteGraph, LoadErrors)
 	EXPECT_ANY_THROW(RouteGraph::FromGeoJSON(makeGraph(T_PTS, {})));
 	// Unknown node:
 	EXPECT_ANY_THROW(RouteGraph::FromGeoJSON(makeGraph(T_PTS, {{0, 7, false}})));
-	// Duplicated id (a node id reused by an edge):
+	// Repeated node id:
 	std::string dup = makeGraph(T_PTS, T_EDGES);
-	dup.replace(dup.find("\"id\": 100"), 9, "\"id\": 2  ");
+	dup.replace(dup.find("\"id\": 1,"), 8, "\"id\": 2,");
 	EXPECT_ANY_THROW(RouteGraph::FromGeoJSON(dup));
+	// Ids which are not integers:
+	for (const std::string id : {"1.5", "\"1\""})
+	{
+		std::string bad = makeGraph(T_PTS, T_EDGES);
+		bad.replace(bad.find("\"id\": 1,"), 8, "\"id\": " + id + ",");
+		EXPECT_ANY_THROW(RouteGraph::FromGeoJSON(bad)) << id;
+		bad = makeGraph(T_PTS, T_EDGES);
+		bad.replace(bad.find("\"startid\": 0,"), 13, "\"startid\": " + id + ",");
+		EXPECT_ANY_THROW(RouteGraph::FromGeoJSON(bad)) << id;
+	}
+	// Nodes in different frames:
+	std::string frames = makeGraph(T_PTS, T_EDGES);
+	frames.replace(frames.find("\"frame\": \"map\""), 14, "\"frame\": \"utm\"");
+	EXPECT_ANY_THROW(RouteGraph::FromGeoJSON(frames));
 	EXPECT_ANY_THROW(RouteGraph::ReadFile("/nonexistent/graph.geojson"));
+}
+
+TEST(RouteGraph, LoadNav2RouteGraph)
+{
+	// As in nav2_route graphs: nodes without a frame, edges with LineString
+	// geometry, costs and operations (ignored), repeated edge ids, and edge ids
+	// equal to node ids (they are different things):
+	const std::string text = R"({"type": "FeatureCollection", "name": "graph",
+"crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::3857"}},
+"features": [
+{"type": "Feature", "properties": {"id": 0}, "geometry": {"type": "Point", "coordinates": [0.0, 0.0]}},
+{"type": "Feature", "properties": {"id": 1, "operations": {"stop": {"type": "stop", "trigger": "NODE"}}}, "geometry": {"type": "Point", "coordinates": [10.0, 0.0]}},
+{"type": "Feature", "properties": {"id": 2}, "geometry": {"type": "Point", "coordinates": [10.0, 10.0]}},
+{"type": "Feature", "properties": {"id": 10006, "startid": 0, "endid": 1, "cost": 3.0, "overridable": false, "metadata": {"speed_limit": 0.85}}, "geometry": {"type": "LineString", "coordinates": [[0.0, 0.0], [10.0, 0.0]]}},
+{"type": "Feature", "properties": {"id": 10006, "startid": 1, "endid": 2, "operations": {"open_door": {"type": "open_door", "trigger": "ON_ENTER"}}}, "geometry": {"type": "LineString", "coordinates": [[10.0, 0.0], [10.0, 10.0]]}},
+{"type": "Feature", "properties": {"id": 1, "startid": 2, "endid": 0}, "geometry": {"type": "MultiLineString", "coordinates": [[[10.0, 10.0], [0.0, 0.0]]]}}
+]})";
+	EXPECT_EQ(RouteGraph::FrameOfGeoJSON(text), "");
+	const auto g = RouteGraph::FromGeoJSON(text, 0.0, std::nullopt, "map");
+	EXPECT_EQ(g.frame(), "map");
+	EXPECT_EQ(g.nodes().size(), 3u);
+	ASSERT_EQ(g.edges().size(), 3u);
+	// Costs are lengths:
+	EXPECT_NEAR(g.edges()[0].length, 10.0, 1e-9);
+	ASSERT_EQ(g.warnings().size(), 1u);
+	EXPECT_NE(g.warnings().front().find("10006"), std::string::npos);
+	const auto r = g.route(TPose2D(2, 0, 0), TPoint2D(10, 8), 50.0);
+	ASSERT_TRUE(r.has_value());
+	EXPECT_NEAR(routeLength(*r), 16, 1e-9);
 }
 
 TEST(RouteGraph, StraightRoute)
@@ -204,6 +247,51 @@ TEST(RouteGraph, StartAlignedWithHeading)
 	EXPECT_NEAR(routeLength(*r), 39, 1e-9);
 }
 
+TEST(RouteGraph, StartOnItsOwnCarriageway)
+{
+	// A divided road: two one-way carriageways 6 m apart, 0 -> 1 (y = 0, East)
+	// and 2 -> 3 (y = 6, West), joined at their ends:
+	const std::vector<TPoint2D> pts = {{0, 0}, {100, 0}, {100, 6}, {0, 6}};
+	const auto g = RouteGraph::FromGeoJSON(
+		makeGraph(pts, {{0, 1, false}, {1, 2, false}, {2, 3, false}, {3, 0, false}}));
+	// Heading East, localized 3.5 m off its carriageway (closer to the other):
+	const auto r = g.route(TPose2D(20, 3.5, 0), TPoint2D(80, 0), 50.0);
+	ASSERT_TRUE(r.has_value());
+	EXPECT_NEAR(r->front().pt.x, 20, 1e-9);
+	EXPECT_NEAR(r->front().pt.y, 0, 1e-9);
+	EXPECT_NEAR(routeLength(*r), 60, 1e-9);
+	// The same, heading West: on the other one.
+	const auto rw = g.route(TPose2D(80, 2.5, M_PI), TPoint2D(20, 6), 50.0);
+	ASSERT_TRUE(rw.has_value());
+	EXPECT_NEAR(rw->front().pt.y, 6, 1e-9);
+	EXPECT_NEAR(routeLength(*rw), 60, 1e-9);
+	// The road under a point along a heading, in its direction and lane:
+	const auto road = g.nearestRoad(TPoint2D(50, 3.5), 0.0);
+	ASSERT_TRUE(road.has_value());
+	EXPECT_NEAR(road->pt.y, 0, 1e-9);
+	EXPECT_NEAR(road->dir.x, 1, 1e-9);
+	EXPECT_DOUBLE_EQ(road->lane_offset, 1.0);
+}
+
+TEST(RouteGraph, StartSnapWindow)
+{
+	const auto g = RouteGraph::FromGeoJSON(makeGraph(T_PTS, T_EDGES));
+	// Next to the junction heading +Y, but only the closest road (0-1) counts:
+	const auto r = g.route(TPose2D(49, 0.5, M_PI / 2), TPoint2D(50, 40), 50.0, 0.0);
+	ASSERT_TRUE(r.has_value());
+	EXPECT_NEAR(r->front().pt.y, 0, 1e-9);
+	EXPECT_NEAR(r->front().pt.x, 49, 1e-9);
+}
+
+TEST(RouteGraph, DistanceToTheRoads)
+{
+	const auto g = RouteGraph::FromGeoJSON(makeGraph(T_PTS, T_EDGES));
+	EXPECT_NEAR(g.distanceTo(TPoint2D(20, -3)), 3, 1e-9);
+	EXPECT_NEAR(g.distanceTo(TPoint2D(53, 30)), 3, 1e-9);
+	EXPECT_NEAR(g.distanceTo(TPoint2D(-4, 3)), 5, 1e-9);
+	EXPECT_TRUE(std::isinf(RouteGraph().distanceTo(TPoint2D(0, 0))));
+}
+
 TEST(RouteGraph, NearestRoad)
 {
 	const auto g = RouteGraph::FromGeoJSON(makeGraph(T_PTS, T_EDGES));
@@ -260,6 +348,39 @@ TEST(RouteGraph, LaneAlong)
 	// Repeated points are skipped:
 	r.insert(r.begin(), r.front());
 	EXPECT_EQ(mrpt_route_planner::laneAlong(r).size(), 11u);
+	// Without smoothing, the shifted points:
+	EXPECT_EQ(mrpt_route_planner::laneAlong(r, 1.0, 0.0).size(), 11u);
+}
+
+TEST(RouteGraph, LaneEndsAreExact)
+{
+	// Turning left 3 m before the end, lane 1 m to the right:
+	const mrpt_route_planner::Route r = {{{0, 0}, 1.0}, {{10, 0}, 1.0}, {{10, 3}, 1.0}};
+	for (const double smoothing : {0.0, 7.0, 15.0})
+	{
+		const auto lane = mrpt_route_planner::laneAlong(r, 1.0, smoothing);
+		ASSERT_GE(lane.size(), 2u);
+		EXPECT_NEAR(lane.front().x, 0.0, 1e-9) << smoothing;
+		EXPECT_NEAR(lane.front().y, -1.0, 1e-9) << smoothing;
+		EXPECT_NEAR(lane.back().x, 11.0, 1e-9) << smoothing;
+		EXPECT_NEAR(lane.back().y, 3.0, 1e-9) << smoothing;
+	}
+	// The corner is rounded, inside the corner of the lane (11, -1):
+	const auto lane = mrpt_route_planner::laneAlong(r);
+	EXPECT_GT(lane[10].y, -1.0 + 0.1);
+	EXPECT_LT(lane[10].x, 11.0 - 0.1);
+}
+
+TEST(RouteGraph, GoalAtTheStart)
+{
+	// The goal projects onto the start: a single point, in the lane.
+	const auto g = RouteGraph::FromGeoJSON(makeGraph(T_PTS, T_EDGES));
+	const auto r = g.route(TPose2D(20, -1, 0), TPoint2D(20, 2), 50.0);
+	ASSERT_TRUE(r.has_value());
+	const auto lane = mrpt_route_planner::laneAlong(*r);
+	ASSERT_EQ(lane.size(), 1u);
+	EXPECT_NEAR(lane[0].x, 20, 1e-9);
+	EXPECT_NEAR(lane[0].y, -1, 1e-9);
 }
 
 TEST(RouteGraph, WaypointsAlong)
