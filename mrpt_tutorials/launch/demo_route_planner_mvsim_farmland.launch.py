@@ -87,15 +87,16 @@ def generate_launch_description():
             description='Avoid the obstacles seen by the 3D LiDAR'),
     ]
 
-    # LiDAR obstacles, if enabled, for the planner and the follower:
-    obstacles_topic = PythonExpression([
-        "'/local_obstacles' if '", LaunchConfiguration('lidar_obstacles'),
-        "'.lower() == 'true' else ''"])
+    # LiDAR obstacles, if enabled, for the planner and the follower (one
+    # interpretation of the argument, as IfCondition: true or 1):
+    lidar_obstacles = PythonExpression([
+        "'", LaunchConfiguration('lidar_obstacles'), "'.strip().lower() in ('true', '1')"])
+    obstacles_topic = PythonExpression(["'/local_obstacles' if ", lidar_obstacles, " else ''"])
     pointcloud_pipeline_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource([os.path.join(
             get_package_share_directory('mrpt_pointcloud_pipeline'), 'launch',
             'pointcloud_pipeline.launch.py')]),
-        condition=IfCondition(LaunchConfiguration('lidar_obstacles')),
+        condition=IfCondition(lidar_obstacles),
         launch_arguments={
             'use_composable': 'false',
             'log_level': 'INFO',
@@ -181,7 +182,7 @@ def generate_launch_description():
                 tutsDir, 'params', 'follower-overrides-pickup.yaml'),
             'speed_limit': LaunchConfiguration('speed_limit'),
             'topic_obstacles_sub': obstacles_topic,
-            'collision_guard': LaunchConfiguration('lidar_obstacles'),
+            'collision_guard': lidar_obstacles,
             'replan_on_failure': 'True',
             'log_level': 'INFO',
         }.items()
