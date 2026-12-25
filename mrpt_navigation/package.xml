@@ -22,6 +22,7 @@
   <depend>mrpt_pf_localization</depend>
   <depend>mrpt_pointcloud_pipeline</depend>
   <depend>mrpt_reactivenav2d</depend>
+  <depend>mrpt_route_planner</depend>
   <depend>mrpt_tps_astar_planner</depend>
   <depend>mrpt_trajectory_follower</depend>
   <depend>mrpt_tutorials</depend>

@@ -1,0 +1,20 @@
+# Overrides of mrpt_trajectory_follower parameters for the mvsim "pickup"
+# vehicle (Ackermann, 5.6 m long), driving at road speeds. The footprint and
+# min turning radius come from the robot description (ptgs_mvsim_pickup.ini).
+max_speed: 6.0          # [m/s] platform max (see the 'speed_limit' node param)
+max_accel: 1.0          # [m/s^2]
+max_decel: 1.5          # [m/s^2]
+max_lateral_accel: 1.5  # [m/s^2]
+max_omega: 0.8          # [rad/s]
+# Steering slew: 45 deg/s over a 3.55 m wheelbase.
+max_curvature_rate: 0.2  # [1/m per s]
+actuation_lag: 0.2      # [s]
+
+# Lookahead and tolerances, scaled to the vehicle size:
+lookahead_max: 8.0      # [m]
+min_lookahead_dist: 4.5  # [m]
+goal_dist_tol: 1.0      # [m]
+goal_ang_tol: 30.0      # [deg]
+arrival_radius: 1.5     # [m]
+arrival_ang_tol: 60.0   # [deg]
+max_cross_track: 3.0    # [m]

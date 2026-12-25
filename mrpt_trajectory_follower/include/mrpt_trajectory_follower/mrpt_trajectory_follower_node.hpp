@@ -202,6 +202,8 @@ class TrajectoryFollowerNode : public rclcpp::Node, public mpp::TrajectoryVehicl
 	/// Goal of the current path, if it comes from a planner that keeps
 	/// updating it (ReferencePath): that planner then handles failures.
 	std::optional<uint32_t> managed_goal_id_;
+	/// Goal whose plain Path messages were last reported as ignored
+	std::optional<uint32_t> plain_path_ignored_goal_id_;
 	/// Revision of the last ReferencePath adopted (for managed_goal_id_)
 	uint32_t managed_revision_ = 0;
 	/// Path ids published with the status (the last ones, once the goal ends)

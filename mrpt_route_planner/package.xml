@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mrpt_route_planner</name>
+  <version>2.10.1</version>
+  <description>Route planner along the roads of a route graph (nav2_route GeoJSON format), driving them with mrpt_tps_astar_planner</description>
+
+  <maintainer email="jlblanco@ual.es">Jose-Luis Blanco-Claraco</maintainer>
+  <author email="jlblanco@ual.es">Jose-Luis Blanco-Claraco</author>
+
+  <license>BSD-3-Clause</license>
+  <url type="website">https://github.com/mrpt-ros-pkg/mrpt_navigation</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>geometry_msgs</depend>
+  <depend>mrpt_math</depend>
+  <depend>mrpt_msgs</depend>
+  <depend>mrpt_nav_interfaces</depend>
+  <depend>mrpt_topography</depend>
+  <depend>nav_msgs</depend>
+  <depend>nlohmann-json-dev</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>rclcpp_components</depend>
+  <depend>tf2</depend>
+  <depend>tf2_geometry_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>visualization_msgs</depend>
+
+  <exec_depend>mrpt_tps_astar_planner</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_cmake_lint_cmake</test_depend>
+  <test_depend>ament_cmake_ros</test_depend>
+  <test_depend>ament_cmake_xmllint</test_depend>
+  <test_depend>ament_lint_auto</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
