@@ -80,7 +80,7 @@ TEST(PF_Localization, InitState)
 	}
 }
 
-TEST(PF_Localization, QualityInOpenAreas)
+TEST(PF_Localization, QualitySyntheticMap)
 {
 	// A wide free area with one L-shaped wall near the robot: most rays of a
 	// short range lidar hit nothing.
@@ -106,8 +106,21 @@ TEST(PF_Localization, QualityInOpenAreas)
 	ASSERT_TRUE(qTrue.has_value());
 	EXPECT_GT(*qTrue, 0.5);
 
-	// Far from the wall the map predicts no return at all, like most of the
-	// scan. Any pose agrees with that, so there is no value:
+	// The same scan from a lidar mounted upside down (rays in reverse order):
+	auto flipped = scan;
+	flipped.sensorPose = mrpt::poses::CPose3D(0, 0, 0, 0, 0, mrpt::DEG2RAD(180.0));
+	const size_t n = scan.getScanSize();
+	for (size_t i = 0; i < n; i++)
+	{
+		flipped.setScanRange(i, scan.getScanRange(n - 1 - i));
+		flipped.setScanRangeValidity(i, scan.getScanRangeValidity(n - 1 - i));
+	}
+	const auto qFlipped = PFLocalizationCore::scanMatchQuality(grid, flipped, truePose);
+	ASSERT_TRUE(qFlipped.has_value());
+	EXPECT_NEAR(*qFlipped, *qTrue, 1e-6);
+
+	// Far from the wall the map predicts no return at all, so there is nothing
+	// to compare, even if this pose is wrong:
 	EXPECT_FALSE(
 		PFLocalizationCore::scanMatchQuality(grid, scan, mrpt::poses::CPose2D(-6.0, -6.0, 0))
 			.has_value());

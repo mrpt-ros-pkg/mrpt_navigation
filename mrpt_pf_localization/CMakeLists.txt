@@ -106,6 +106,7 @@ target_link_libraries(${PROJECT_NAME}_node PRIVATE
   ${mrpt_msgs_bridge_TARGETS}
   ${nav_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS}
   ${tf2_geometry_msgs_TARGETS}
 )
 
@@ -138,6 +139,7 @@ target_link_libraries(${PROJECT_NAME}_component PRIVATE
   ${mrpt_msgs_bridge_TARGETS}
   ${nav_msgs_TARGETS}
   ${sensor_msgs_TARGETS}
+  ${std_msgs_TARGETS}
   ${tf2_geometry_msgs_TARGETS}
 )
 

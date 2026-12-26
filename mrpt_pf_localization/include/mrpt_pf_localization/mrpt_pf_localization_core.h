@@ -266,10 +266,10 @@ class PFLocalizationCore : public mrpt::system::COutputLogger
 		const mrpt::poses::CPose2D& robotPose);
 
 	/** Mean scanMatchQuality() of the 2D scans used in the last filter update,
-	 *  at the estimated pose. Empty if no scan could be compared, or the map
-	 *  has no gridmap. Multi thread safe.
+	 *  at the estimated pose, each one against the first gridmap the filter
+	 *  uses with it. Empty if no scan could be compared. Multi thread safe.
 	 */
-	std::optional<double> getLocalizationQuality();
+	std::optional<double> getLocalizationQuality() const;
 
 	/** @} */
 
