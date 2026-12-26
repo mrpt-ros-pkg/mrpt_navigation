@@ -1058,6 +1058,7 @@ void PFLocalizationCore::set_map_from_metric_map(
 	params_.metric_map = metricMap;
 	params_.georeferencing = georeferencing;
 	params_.metric_map_layer_names = layerNames;
+	state_.lastScans.clear();  // no quality against a map they were not used with
 
 	// debug trace with full submap details: ----------------------------
 	MRPT_LOG_DEBUG_STREAM(
