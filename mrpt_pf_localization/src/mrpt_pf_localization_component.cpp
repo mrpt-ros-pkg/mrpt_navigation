@@ -139,6 +139,9 @@ PFLocalizationNode::PFLocalizationNode(const rclcpp::NodeOptions& options)
 	pubPose_ = this->create_publisher<geometry_msgs::msg::PoseWithCovarianceStamped>(
 		nodeParams_.pub_topic_pose, rclcpp::SystemDefaultsQoS());
 
+	pubQuality_ = this->create_publisher<std_msgs::msg::Float32>(
+		nodeParams_.pub_topic_quality, rclcpp::SystemDefaultsQoS());
+
 	if (!nodeParams_.pub_topic_map_grid.empty())
 	{
 		pubMapGrid_ = this->create_publisher<nav_msgs::msg::OccupancyGrid>(
@@ -333,7 +336,16 @@ void PFLocalizationNode::loop()
 	// /tf data is published in its own timer, save data here in this thread:
 	update_tf_pub_data();
 
-	MRPT_TODO("pub quality metrics");
+	// Not free to compute (ray tracing), so only if someone listens:
+	if (pubQuality_->get_subscription_count())
+	{
+		if (const auto q = core_.getLocalizationQuality(); q)
+		{
+			std_msgs::msg::Float32 msg;
+			msg.data = static_cast<float>(*q);
+			pubQuality_->publish(msg);
+		}
+	}
 
 	loopCount_++;  // used to compute decimation for publishing msgs
 }
@@ -866,6 +878,7 @@ void PFLocalizationNode::NodeParameters::loadFrom(const mrpt::containers::yaml& 
 
 	MCP_LOAD_OPT(cfg, pub_topic_particles);
 	MCP_LOAD_OPT(cfg, pub_topic_pose);
+	MCP_LOAD_OPT(cfg, pub_topic_quality);
 	MCP_LOAD_OPT(cfg, pub_topic_map_grid);
 	MCP_LOAD_OPT(cfg, pub_topic_map_points);
 	MCP_LOAD_OPT(cfg, publish_tf);

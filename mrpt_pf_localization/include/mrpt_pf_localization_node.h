@@ -26,6 +26,7 @@
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <sensor_msgs/msg/nav_sat_fix.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
+#include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/header.hpp>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <tf2_ros/buffer.hpp>
@@ -83,6 +84,7 @@ class PFLocalizationNode : public rclcpp::Node
 
 		std::string pub_topic_particles = "/particlecloud";
 		std::string pub_topic_pose = "/pf_pose";
+		std::string pub_topic_quality = "~/localization_quality";
 		std::string pub_topic_map_grid;
 		std::string pub_topic_map_points;
 
@@ -160,6 +162,7 @@ class PFLocalizationNode : public rclcpp::Node
 	rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr pubParticles_;
 
 	rclcpp::Publisher<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr pubPose_;
+	rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr pubQuality_;
 
 	rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr pubMapGrid_;
 	rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubMapPoints_;

@@ -121,6 +121,21 @@ void load_motion_model2d_from(
 	}
 }
 
+// The first gridmap that the filter compares `scan` with (e.g. the one at its
+// height), or nullptr:
+mrpt::maps::COccupancyGridMap2D::ConstPtr gridmapFor(
+	const mrpt::maps::CMultiMetricMap& map, const mrpt::obs::CObservation2DRangeScan& scan)
+{
+	for (size_t i = 0;; i++)
+	{
+		auto grid = map.mapByClass<mrpt::maps::COccupancyGridMap2D>(i);
+		if (!grid || grid->canComputeObservationLikelihood(scan))
+		{
+			return grid;
+		}
+	}
+}
+
 }  // namespace
 
 void PFLocalizationCore::Parameters::load_from(const mrpt::containers::yaml& params)
@@ -606,6 +621,8 @@ void PFLocalizationCore::onStateToBeInitialized()
 
 void PFLocalizationCore::onStateRunning()
 {
+	state_.lastScans.clear();  // no quality for an update without scans
+
 	auto tle = mrpt::system::CTimeLoggerEntry(profiler_, "onStateRunning");
 
 	// Collect observations since last execution and build "action" and
@@ -944,6 +961,14 @@ void PFLocalizationCore::onStateRunning()
 	// (stateMtx_ is held by step()):
 	state_.lastResultStamp = odomObs ? odomObs->timestamp : sfLastTimeStamp;
 
+	for (const auto& o : sf)
+	{
+		if (auto s = std::dynamic_pointer_cast<mrpt::obs::CObservation2DRangeScan>(o); s)
+		{
+			state_.lastScans.push_back(s);
+		}
+	}
+
 	// clear last GNSS so we do not use it more than once:
 	last_gnss_.reset();
 
@@ -1033,6 +1058,7 @@ void PFLocalizationCore::set_map_from_metric_map(
 	params_.metric_map = metricMap;
 	params_.georeferencing = georeferencing;
 	params_.metric_map_layer_names = layerNames;
+	state_.lastScans.clear();  // no quality against a map they were not used with
 
 	// debug trace with full submap details: ----------------------------
 	MRPT_LOG_DEBUG_STREAM(
@@ -1362,6 +1388,100 @@ mrpt::poses::CPose3DPDFParticles::Ptr PFLocalizationCore::getLastPoseEstimation(
 {
 	auto lck = mrpt::lockHelper(stateMtx_);
 	return state_.lastResult;
+}
+
+std::optional<double> PFLocalizationCore::scanMatchQuality(
+	const mrpt::maps::COccupancyGridMap2D& grid, const mrpt::obs::CObservation2DRangeScan& scan,
+	const mrpt::poses::CPose2D& robotPose)
+{
+	if (!std::isfinite(scan.maxRange))
+	{
+		return {};
+	}
+
+	mrpt::maps::COccupancyGridMap2D::TLaserSimulUncertaintyParams in;
+	in.robotPose.mean = robotPose;
+	// A fixed pose tolerance (not the filter covariance), so values can be
+	// compared over time against one threshold:
+	in.robotPose.cov.setZero();
+	in.robotPose.cov(0, 0) = mrpt::square(0.10);  // [m]
+	in.robotPose.cov(1, 1) = mrpt::square(0.10);  // [m]
+	in.robotPose.cov(2, 2) = mrpt::square(mrpt::DEG2RAD(1.8));
+	in.aperture = scan.aperture;
+	in.maxRange = scan.maxRange;
+	in.nRays = scan.getScanSize();
+	// The simulator is 2D: a lidar mounted upside down is simulated as an
+	// upright one that scans the other way.
+	const auto R = scan.sensorPose.getRotationMatrix();
+	const bool upsideDown = R(2, 2) < 0;
+	in.sensorPose = mrpt::poses::CPose3D(
+		scan.sensorPose.x(), scan.sensorPose.y(), scan.sensorPose.z(), std::atan2(R(1, 0), R(0, 0)),
+		0, 0);
+	in.rightToLeft = scan.rightToLeft != upsideDown;
+
+	mrpt::maps::COccupancyGridMap2D::TLaserSimulUncertaintyResult out;
+	grid.laserScanSimulatorWithUncertainty(in, out);
+
+	// Rays that hit nothing in the map are predicted at the maximum range, which
+	// says little about the pose, so they are left out
+	// (evaluateScanLikelihood() skips rays with a large variance):
+	const mrpt::obs::CObservation2DRangeScanWithUncertainty::TEvalParams evalParams;
+	auto& predicted = out.scanWithUncert;
+	const double maxVar = mrpt::square(evalParams.max_prediction_std_dev);
+	const double sensorVar = mrpt::square(scan.stdError);
+	const double noHitRange = scan.maxRange - grid.getResolution();
+	size_t comparable = 0;
+	for (size_t i = 0; i < scan.getScanSize(); i++)
+	{
+		if (predicted.rangesMean[i] >= noHitRange)
+		{
+			predicted.rangesCovar(i, i) = 2 * maxVar;
+			continue;
+		}
+		if (predicted.rangesCovar(i, i) + sensorVar <= maxVar)
+		{
+			comparable++;
+		}
+	}
+	// Too few rays to tell a good pose from a wrong one (e.g. open areas wider
+	// than the sensor range; evaluateScanLikelihood() even returns 1 for none):
+	if (comparable * 10 < scan.getScanSize())
+	{
+		return {};
+	}
+
+	return predicted.evaluateScanLikelihood(scan, evalParams);
+}
+
+std::optional<double> PFLocalizationCore::getLocalizationQuality() const
+{
+	auto lck = mrpt::lockHelper(stateMtx_);
+
+	if (state_.lastScans.empty() || !state_.lastResult || !params_.metric_map)
+	{
+		return {};
+	}
+	const auto pose = mrpt::poses::CPose2D(state_.lastResult->getMeanVal());
+	double sum = 0;
+	size_t count = 0;
+	for (const auto& scan : state_.lastScans)
+	{
+		const auto grid = gridmapFor(*params_.metric_map, *scan);
+		if (!grid)
+		{
+			continue;
+		}
+		if (const auto q = scanMatchQuality(*grid, *scan, pose); q)
+		{
+			sum += *q;
+			count++;
+		}
+	}
+	if (count == 0)
+	{
+		return {};
+	}
+	return sum / static_cast<double>(count);
 }
 
 std::optional<mrpt::Clock::time_point> PFLocalizationCore::getLastPoseEstimationStamp() const
