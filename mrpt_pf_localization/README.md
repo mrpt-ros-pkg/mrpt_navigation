@@ -142,12 +142,14 @@ of mean ±1 sigma of the uncertainty.
 
 ### Published topics
 * `~/localization_quality` (`std_msgs/Float32`): how well the current 2D lidar scan
-  matches the gridmap at the estimated pose, in [0,1] (larger is better; also 0 if almost no beam can be compared). Parameter
+  matches the gridmap at the estimated pose, in [0,1] (larger is better). Parameter
   `pub_topic_quality` changes its name. Only computed while subscribed, and only for
-  gridmap maps with `sensor_msgs/LaserScan` inputs.
-  A low value kept for several seconds suggests the robot is lost. Unmapped obstacles
-  also lower it, and places that look alike (long corridors) can score high at a wrong
-  pose, so tune any threshold on your own robot and map.
+  gridmap maps with `sensor_msgs/LaserScan` inputs. Nothing is published while the map
+  has almost no obstacle within the lidar range (open areas), since any pose would match.
+  A low value kept for several seconds suggests the robot is lost. It drops smoothly
+  with the pose error: about 10% lower at 10 cm or 2 deg, and about half at 0.5 m or
+  5 deg. Unmapped obstacles also lower it, and places that look alike (long corridors)
+  can score high at a wrong pose, so tune any threshold on your own robot and map.
 
 ### Template ROS 2 launch files
 

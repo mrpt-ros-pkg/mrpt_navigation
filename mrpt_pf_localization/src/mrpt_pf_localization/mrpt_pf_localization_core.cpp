@@ -404,6 +404,8 @@ void PFLocalizationCore::onStateUninitialized()
 
 void PFLocalizationCore::onStateToBeInitialized()
 {
+	state_.lastScans.clear();  // they do not refer to the new particles
+
 	// Profiler report:
 	profiler_.setLoggerName(profiler_.getName());
 
@@ -949,7 +951,9 @@ void PFLocalizationCore::onStateRunning()
 	for (const auto& o : sf)
 	{
 		if (auto s = std::dynamic_pointer_cast<mrpt::obs::CObservation2DRangeScan>(o); s)
+		{
 			state_.lastScans.push_back(s);
+		}
 	}
 
 	// clear last GNSS so we do not use it more than once:
@@ -1372,7 +1376,7 @@ mrpt::poses::CPose3DPDFParticles::Ptr PFLocalizationCore::getLastPoseEstimation(
 	return state_.lastResult;
 }
 
-double PFLocalizationCore::scanMatchQuality(
+std::optional<double> PFLocalizationCore::scanMatchQuality(
 	const mrpt::maps::COccupancyGridMap2D& grid, const mrpt::obs::CObservation2DRangeScan& scan,
 	const mrpt::poses::CPose2D& robotPose)
 {
@@ -1381,7 +1385,8 @@ double PFLocalizationCore::scanMatchQuality(
 	// A fixed pose tolerance (not the filter covariance), so values can be
 	// compared over time against one threshold:
 	in.robotPose.cov.setZero();
-	in.robotPose.cov(0, 0) = in.robotPose.cov(1, 1) = mrpt::square(0.10);  // [m]
+	in.robotPose.cov(0, 0) = mrpt::square(0.10);  // [m]
+	in.robotPose.cov(1, 1) = mrpt::square(0.10);  // [m]
 	in.robotPose.cov(2, 2) = mrpt::square(mrpt::DEG2RAD(1.8));
 	in.aperture = scan.aperture;
 	in.rightToLeft = scan.rightToLeft;
@@ -1392,20 +1397,33 @@ double PFLocalizationCore::scanMatchQuality(
 	mrpt::maps::COccupancyGridMap2D::TLaserSimulUncertaintyResult out;
 	grid.laserScanSimulatorWithUncertainty(in, out);
 
-	// evaluateScanLikelihood() returns 1 (best) if no ray can be compared, e.g.
-	// for a pose inside a wall, so require some of them:
+	// Rays that hit nothing in the map are predicted at the maximum range, and
+	// any pose agrees with them where no return is measured either, so they
+	// are left out (evaluateScanLikelihood() skips rays with a large variance):
 	const mrpt::obs::CObservation2DRangeScanWithUncertainty::TEvalParams evalParams;
-	const auto& predicted = out.scanWithUncert;
+	auto& predicted = out.scanWithUncert;
+	const double maxVar = mrpt::square(evalParams.max_prediction_std_dev);
+	const double sensorVar = mrpt::square(scan.stdError);
+	const double noHitRange = scan.maxRange - grid.getResolution();
 	size_t comparable = 0;
 	for (size_t i = 0; i < scan.getScanSize(); i++)
 	{
-		if (scan.getScanRangeValidity(i) && predicted.rangeScan.getScanRangeValidity(i) &&
-			std::sqrt(predicted.rangesCovar(i, i)) <= evalParams.max_prediction_std_dev)
+		if (predicted.rangesMean[i] >= noHitRange)
+		{
+			predicted.rangesCovar(i, i) = 2 * maxVar;
+			continue;
+		}
+		if (predicted.rangesCovar(i, i) + sensorVar <= maxVar)
 		{
 			comparable++;
 		}
 	}
-	if (comparable * 10 < scan.getScanSize()) return 0;
+	// Too few rays to tell a good pose from a wrong one (e.g. open areas wider
+	// than the sensor range; evaluateScanLikelihood() even returns 1 for none):
+	if (comparable * 10 < scan.getScanSize())
+	{
+		return {};
+	}
 
 	return predicted.evaluateScanLikelihood(scan, evalParams);
 }
@@ -1414,16 +1432,34 @@ std::optional<double> PFLocalizationCore::getLocalizationQuality()
 {
 	auto lck = mrpt::lockHelper(stateMtx_);
 
-	if (state_.lastScans.empty() || !state_.lastResult || !params_.metric_map) return {};
+	if (state_.lastScans.empty() || !state_.lastResult || !params_.metric_map)
+	{
+		return {};
+	}
 	// shortcut: only the first gridmap; with several (one per height), match
 	// each scan against the one at its height.
 	const auto grid = params_.metric_map->mapByClass<mrpt::maps::COccupancyGridMap2D>();
-	if (!grid) return {};
+	if (!grid)
+	{
+		return {};
+	}
 
 	const auto pose = mrpt::poses::CPose2D(state_.lastResult->getMeanVal());
 	double sum = 0;
-	for (const auto& scan : state_.lastScans) sum += scanMatchQuality(*grid, *scan, pose);
-	return sum / state_.lastScans.size();
+	size_t count = 0;
+	for (const auto& scan : state_.lastScans)
+	{
+		if (const auto q = scanMatchQuality(*grid, *scan, pose); q)
+		{
+			sum += *q;
+			count++;
+		}
+	}
+	if (count == 0)
+	{
+		return {};
+	}
+	return sum / static_cast<double>(count);
 }
 
 std::optional<mrpt::Clock::time_point> PFLocalizationCore::getLastPoseEstimationStamp() const

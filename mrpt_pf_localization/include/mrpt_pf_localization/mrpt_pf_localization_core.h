@@ -257,17 +257,17 @@ class PFLocalizationCore : public mrpt::system::COutputLogger
 
 	/** How well `scan` matches `grid` as seen from `robotPose`: the scan is
 	 *  predicted from the map, then compared to the real one.
-	 *  Returns a value in [0,1], larger is better. 0 also if less than 10% of
-	 *  the rays can be compared (e.g. a pose inside a wall).
+	 *  Returns a value in [0,1], larger is better, or empty if less than 10% of
+	 *  the rays can be compared (e.g. the map has almost no obstacle within the
+	 *  sensor range).
 	 */
-	static double scanMatchQuality(
-		const mrpt::maps::COccupancyGridMap2D& grid,
-		const mrpt::obs::CObservation2DRangeScan& scan,
+	static std::optional<double> scanMatchQuality(
+		const mrpt::maps::COccupancyGridMap2D& grid, const mrpt::obs::CObservation2DRangeScan& scan,
 		const mrpt::poses::CPose2D& robotPose);
 
-	/** scanMatchQuality() of the 2D scans used in the last filter update, at
-	 *  the estimated pose. Empty if that update had no 2D scan, or the map has
-	 *  no gridmap. Multi thread safe.
+	/** Mean scanMatchQuality() of the 2D scans used in the last filter update,
+	 *  at the estimated pose. Empty if no scan could be compared, or the map
+	 *  has no gridmap. Multi thread safe.
 	 */
 	std::optional<double> getLocalizationQuality();
 

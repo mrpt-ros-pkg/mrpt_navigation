@@ -11,6 +11,8 @@
 #include <mp2p_icp_filters/Generator.h>
 #include <mrpt/containers/yaml.h>
 #include <mrpt/core/get_env.h>
+#include <mrpt/maps/COccupancyGridMap2D.h>
+#include <mrpt/obs/CObservation2DRangeScan.h>
 #include <mrpt/obs/CObservation3DRangeScan.h>
 #include <mrpt/obs/CObservationPointCloud.h>
 #include <mrpt/obs/CRawlog.h>
@@ -54,9 +56,11 @@ struct TestParams
 	const char* TEST_SIMPLEMAP_FILE =
 		MRPT_LOCALIZATION_SOURCE_DIR "/../mrpt_tutorials/maps/gh25_simulated.simplemap";
 
-	const std::string TEST_RAWLOG_FILE = mrpt::get_env<std::string>(
-		"TEST_RAWLOG_FILE",
-		MRPT_LOCALIZATION_SOURCE_DIR "/../mrpt_tutorials/datasets/driving_in_office_obs.rawlog");
+	const std::string DEFAULT_TEST_RAWLOG_FILE =
+		MRPT_LOCALIZATION_SOURCE_DIR "/../mrpt_tutorials/datasets/driving_in_office_obs.rawlog";
+
+	const std::string TEST_RAWLOG_FILE =
+		mrpt::get_env<std::string>("TEST_RAWLOG_FILE", DEFAULT_TEST_RAWLOG_FILE);
 
 	const size_t TEST_SKIP_FIRST_N = mrpt::get_env<size_t>("TEST_SKIP_FIRST_N", 0);
 
@@ -74,6 +78,42 @@ TEST(PF_Localization, InitState)
 		EXPECT_EQ(loc.getState(), PFLocalizationCore::State::UNINITIALIZED);
 		loc.step();
 	}
+}
+
+TEST(PF_Localization, QualityInOpenAreas)
+{
+	// A wide free area with one L-shaped wall near the robot: most rays of a
+	// short range lidar hit nothing.
+	mrpt::maps::COccupancyGridMap2D grid(-10.0f, 10.0f, -10.0f, 10.0f, 0.05f);
+	grid.fill(1.0f);
+	for (float x = 1.0f; x <= 3.0f; x += 0.025f)
+	{
+		grid.setPos(x, 1.0f, 0.0f);
+	}
+	for (float y = -1.0f; y <= 1.0f; y += 0.025f)
+	{
+		grid.setPos(3.0f, y, 0.0f);
+	}
+
+	mrpt::obs::CObservation2DRangeScan scan;
+	scan.aperture = mrpt::DEG2RAD(270.0f);
+	scan.maxRange = 4.0f;
+	scan.stdError = 0.01f;
+	const auto truePose = mrpt::poses::CPose2D(0, 0, 0);
+	grid.laserScanSimulator(scan, truePose, 0.5f, 541);
+
+	const auto qTrue = PFLocalizationCore::scanMatchQuality(grid, scan, truePose);
+	ASSERT_TRUE(qTrue.has_value());
+	EXPECT_GT(*qTrue, 0.5);
+
+	// Far from the wall the map predicts no return at all, like most of the
+	// scan. Any pose agrees with that, so there is no value:
+	EXPECT_FALSE(
+		PFLocalizationCore::scanMatchQuality(grid, scan, mrpt::poses::CPose2D(-6.0, -6.0, 0))
+			.has_value());
+	// Outside of the map:
+	EXPECT_FALSE(PFLocalizationCore::scanMatchQuality(grid, scan, mrpt::poses::CPose2D(30.0, 0, 0))
+					 .has_value());
 }
 
 TEST(PF_Localization, RunRealDataset)
@@ -222,7 +262,10 @@ TEST(PF_Localization, RunRealDataset)
 		{
 			lastStepTime = thisObsTim;
 			loc.step();
-			if (const auto q = loc.getLocalizationQuality(); q) quality = q;
+			if (const auto q = loc.getLocalizationQuality(); q)
+			{
+				quality = q;
+			}
 
 			if (loc.getParams().gui_enable)
 				std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -256,7 +299,8 @@ TEST(PF_Localization, RunRealDataset)
 
 	// The quality of the converged estimate is high, and it drops at wrong poses
 	// (only for the default dataset, with 2D scans and a gridmap):
-	if (!custom_yaml_file && _.TEST_MM_FILE.empty() && !::getenv("TEST_RAWLOG_FILE"))
+	if (!custom_yaml_file && _.TEST_MM_FILE.empty() &&
+		_.TEST_RAWLOG_FILE == _.DEFAULT_TEST_RAWLOG_FILE)
 	{
 		ASSERT_TRUE(quality.has_value());
 		EXPECT_GT(*quality, 0.5);
@@ -267,7 +311,9 @@ TEST(PF_Localization, RunRealDataset)
 		for (const auto& o : dataset)
 		{
 			if (auto s = std::dynamic_pointer_cast<mrpt::obs::CObservation2DRangeScan>(o); s)
+			{
 				scan = s;
+			}
 		}
 		ASSERT_TRUE(scan);
 
@@ -278,14 +324,16 @@ TEST(PF_Localization, RunRealDataset)
 			return PFLocalizationCore::scanMatchQuality(
 				*grid, *scan, mrpt::poses::CPose2D(est.x(), est.y() + dy, est.phi() + dyaw));
 		};
+		const auto str = [](const std::optional<double>& q)
+		{ return q ? std::to_string(*q) : std::string("none"); };
 		// (sideways: the robot is in a corridor along x, where shifted poses
 		// look alike)
-		std::cout << "Quality: estimate=" << score(0, 0) << " shifted=" << score(0.5, 0)
-				  << " in_wall=" << score(1.0, 0) << " rotated=" << score(0, 0.5) << "\n";
-		EXPECT_GT(score(0, 0), 0.5);
-		EXPECT_LT(score(0.5, 0), 0.3);
-		EXPECT_EQ(score(1.0, 0), 0);
-		EXPECT_LT(score(0, 0.5), 0.3);
+		std::cout << "Quality: estimate=" << str(score(0, 0)) << " shifted=" << str(score(0.5, 0))
+				  << " in_wall=" << str(score(1.0, 0)) << " rotated=" << str(score(0, 0.5)) << "\n";
+		EXPECT_GT(score(0, 0).value_or(0), 0.5);
+		EXPECT_LT(score(0.5, 0).value_or(1), 0.3);
+		EXPECT_FALSE(score(1.0, 0).has_value());  // inside a wall
+		EXPECT_LT(score(0, 0.5).value_or(1), 0.3);
 	}
 
 	if (_.RUN_TESTS_WITH_GUI)
